@@ -42,7 +42,7 @@ Shared/              cross-platform: models, services, view models, all views
   FolderViews.swift    the SAVED tab: folder list (General first) and drill-down
   Components.swift     one SwiftUI view per Figma component
   DesignSystem.swift   QM design tokens and fonts
-  Markdown.swift       markdown export (plus the retired Docs tab, unused)
+  Markdown.swift       markdown export
   PlatformFields.swift AppKit and UIKit text field bridges
   KeychainHelper.swift Keychain read/write
   Models.swift         PromptRecord, ServiceError, Anthropic request/response

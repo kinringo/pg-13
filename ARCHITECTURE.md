@@ -28,7 +28,7 @@ Design-and-Code/PG-13/
     PlatformFields.swift       QMTextField / QMTextArea wrappers
     KeychainHelper.swift       Keychain read/write + UserDefaults migration
     Models.swift               PromptRecord, DefaultFolder (General), shareText(), String.capped, ServiceError, Anthropic types
-    Markdown.swift             document builder, linter, MarkdownExporter; MarkdownDocViewModel and DocsView are unused since SKILL took the Docs tab
+    Markdown.swift             document builder and MarkdownExporter
     GenerateView.swift
     HistoryViews.swift
     FolderViews.swift
@@ -44,7 +44,6 @@ Design-and-Code/PG-13/
 - **AppState**: singleton `ObservableObject`. Holds `activeTab` (`AppTab`: 0 Prompt, 1 Skill, 2 Saved, 3 Profile), `lightMode`, and the view models (`generateVM`, `skillVM`). Calls `KeychainHelper.migrateFromUserDefaults` once at launch.
 - **GenerateViewModel**: role, goal, extra info, tone and output-type selection, generate and refine, copy/share/save/edit state.
 - **SkillViewModel**: the Skill tab. Name, what it does / when to use, steps and rules go to Claude with a SKILL.md system prompt (frontmatter `name` and `description`, then numbered steps and rules, no em dashes). Saves with `kind = 'skill'`: `goal` holds the name, `role` the purpose, `generated_prompt` the file. Refine, copy, share, export and save-to-folder match the Prompt tab.
-- **MarkdownDocViewModel** (unused, kept for now): the old Docs tab. Doc type, title, subject, audience, required sections, depth. Depth sets both the length rule in the system prompt and `maxTokens` (1200 / 2500 / 4000), so the two cannot drift apart. The draft autosaves to `UserDefaults` on an 800ms debounce, because the macOS panel dismisses whenever focus leaves it.
 - **SavedViewModel** / **SavedView** (`FolderViews.swift`): the SAVED tab, which replaced the separate History and Folders tabs (Figma 191:2968). The root lists General first, then every other folder with its count, plus Export All MD. Opening a folder shows its records with expand/collapse, folder assignment, rename and delete. Every folder except General has a trash button beside the back bar; it opens `DeleteFolderPrompt` (Figma delete-folder-overlay, 499:3232) and YES calls `CloudHistoryStore.deleteFolder`, one `DELETE … folder=eq.<name>` that removes the folder and everything in it (needs the `own rows delete` policy).
 - **General** (`DefaultFolder` in `Models.swift`): the default folder. It is never stored. A record with no folder is in General, so rows saved before it existed show there with no data rewrite, and a stored "General" in any case from an older build is shown as part of it. `canonicalFolder` turns a typed "General" into null, General cannot be renamed, and REMOVE in another folder sends a record back to General.
 
@@ -82,7 +81,7 @@ Chrome is light in both themes, so labels on it use `QM.textOnAction`, which sta
 
 - **Spacing / radius / stroke:** `QM.Space` (2, 4, 8, 10, 12, 16, 20), `QM.Radius` (sm 6, md 6, window 8, tab 6), `QM.stroke` 2 and `QM.hairline` 1. Every drawn object carries a 2pt ink outline; the outline does the separating, which is what lets the fills stay muted. Rules and dividers use `hairline` so they separate without enclosing.
 - **Type:** the Figma text styles, as `Font.custom(..., relativeTo:)` so they scale with Dynamic Type: `labelSection` (also the active tab), `navTab`, `bodyPrompt`, `labelControl` (also the inactive tabs), `bodyReference`. Headings use Manrope: `headingDisplay` (the page heading band), `headingReference`, `headingScreen`, `headingTitle`, and `folderName` for folder and saved-item names. Manrope ships as one variable font, so its weight is set with `.weight()` rather than by picking a named file. Fonts are bundled and registered at launch by `QM.registerFonts()`.
-- **Legacy names** (`bgBase`, `accentCyan`, `textMuted`, ...) alias the new tokens so older views (Docs, Markdown preview) pick up the new palette. New code uses the Figma names.
+- **Legacy names** (`bgBase`, `accentCyan`, `textMuted`, ...) alias the new tokens so older views (API key field, text fields) pick up the new palette. New code uses the Figma names.
 
 The Quiet Machinery look (zero radius, system mono, `#0D0D0D`/magenta) is retired, as is the cream/plum palette that replaced it. Screens follow the Figma file, Workstation direction.
 
