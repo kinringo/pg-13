@@ -61,7 +61,19 @@ struct HistoryItemView: View {
             }
 
             if isExpanded {
+                // Workbench 05: what the prompt was made from, and its history.
+                if record.recordKind == .prompt {
+                    InputSummary(rows: InputSummary.rows(role: record.role, goal: record.goal,
+                                                         extras: nil, tone: record.tone,
+                                                         output: record.style))
+                }
                 PromptBox(text: record.generated_prompt, maxHeight: 200)
+                if let kept = record.versions, kept.count > 1 {
+                    VersionTrail(versions: kept)
+                }
+                if record.recordKind == .prompt {
+                    SmallButton(label: "Open in workbench", style: .label, action: onUse)
+                }
                 ResultToolbar(items: toolbarItems)
                 if showRenameInput, let onRename {
                     InlineInput(placeholder: "Title...", text: $renameText, actionLabel: "Save") {
