@@ -23,66 +23,72 @@ struct GenerateView: View {
                 APIKeyRow(text: $vm.inlineAPIKey) { vm.saveAPIKey() }
             }
 
-            // Prompt Form: Form/Field/Generator x3
-            VStack(alignment: .leading, spacing: QM.Space.s10) {
-                GeneratorField(label: "Role or background",
-                               placeholder: "You are a designer, a cyborg, CEO, joker...",
-                               text: $vm.role, key: PromptPart.role.color)
-                GeneratorField(label: "Goal / request",
-                               placeholder: "Describe your goal here...",
-                               text: $vm.goal, multiline: true, minHeight: 72,
-                               key: PromptPart.goal.color)
-                GeneratorField(label: "Extras & adjustments",
-                               placeholder: "Add your odds and ends...",
-                               text: $vm.extraInfo, key: PromptPart.extras.color)
-            }
-            .padding(.horizontal, QM.Space.s16)
-            .padding(.vertical, QM.Space.s8)
-
-            SectionDivider()
-
-            // Tone and Output: Control/Tone + Control/Output Style, 20 apart
-            // Side by side as in the frames, stacked when the phone is too
-            // narrow for "Output style" to fit beside "Tone".
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: QM.Space.s12) {
-                    DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone,
-                                    key: PromptPart.tone.color)
-                    DropdownControl(title: "Output style", options: vm.outputTypes,
-                                    selection: $vm.selectedOutputType, key: PromptPart.output.color)
+            // Workbench 02: while Claude works, the inputs lock and the panel
+            // says what is happening. The result appears below when it lands.
+            if vm.isGenerating {
+                GeneratingPanel(vm: vm)
+            } else {
+                // Prompt Form: Form/Field/Generator x3
+                VStack(alignment: .leading, spacing: QM.Space.s10) {
+                    GeneratorField(label: "Role or background",
+                                   placeholder: "You are a designer, a cyborg, CEO, joker...",
+                                   text: $vm.role, key: PromptPart.role.color)
+                    GeneratorField(label: "Goal / request",
+                                   placeholder: "Describe your goal here...",
+                                   text: $vm.goal, multiline: true, minHeight: 72,
+                                   key: PromptPart.goal.color)
+                    GeneratorField(label: "Extras & adjustments",
+                                   placeholder: "Add your odds and ends...",
+                                   text: $vm.extraInfo, key: PromptPart.extras.color)
                 }
-                VStack(spacing: QM.Space.s12) {
-                    DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone,
-                                    key: PromptPart.tone.color)
-                    DropdownControl(title: "Output style", options: vm.outputTypes,
-                                    selection: $vm.selectedOutputType, key: PromptPart.output.color)
-                }
-            }
-            .padding(.horizontal, QM.Space.s16)
-            .padding(.vertical, QM.Space.s8)
-
-            // Workbench live preview: the shape of the prompt as you fill it in.
-            LivePreview(segments: PromptSkeleton.segments(role: vm.role, goal: vm.goal,
-                                                          extras: vm.extraInfo,
-                                                          tone: vm.selectedTone,
-                                                          output: vm.selectedOutputType),
-                        lit: lastEdited)
                 .padding(.horizontal, QM.Space.s16)
-                .onChange(of: vm.role) { _ in lastEdited = .role }
-                .onChange(of: vm.goal) { _ in lastEdited = .goal }
-                .onChange(of: vm.extraInfo) { _ in lastEdited = .extras }
-                .onChange(of: vm.selectedTone) { _ in lastEdited = .tone }
-                .onChange(of: vm.selectedOutputType) { _ in lastEdited = .output }
+                .padding(.vertical, QM.Space.s8)
 
-            SectionDivider()
+                SectionDivider()
 
-            // Actions/Prompt Form
-            ActionRow(primaryLabel: vm.isGenerating ? "Working…" : "Create prompt",
-                      isLoading: vm.isGenerating,
-                      isEnabled: !vm.goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      hint: "Add a goal to get started.",
-                      onPrimary: { vm.generate() },
-                      onClear: { vm.clear(); showFolderInput = false; lastEdited = nil })
+                // Tone and Output: Control/Tone + Control/Output Style, 20 apart
+                // Side by side as in the frames, stacked when the phone is too
+                // narrow for "Output style" to fit beside "Tone".
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: QM.Space.s12) {
+                        DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone,
+                                        key: PromptPart.tone.color)
+                        DropdownControl(title: "Output style", options: vm.outputTypes,
+                                        selection: $vm.selectedOutputType, key: PromptPart.output.color)
+                    }
+                    VStack(spacing: QM.Space.s12) {
+                        DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone,
+                                        key: PromptPart.tone.color)
+                        DropdownControl(title: "Output style", options: vm.outputTypes,
+                                        selection: $vm.selectedOutputType, key: PromptPart.output.color)
+                    }
+                }
+                .padding(.horizontal, QM.Space.s16)
+                .padding(.vertical, QM.Space.s8)
+
+                // Workbench live preview: the shape of the prompt as you fill it in.
+                LivePreview(segments: PromptSkeleton.segments(role: vm.role, goal: vm.goal,
+                                                              extras: vm.extraInfo,
+                                                              tone: vm.selectedTone,
+                                                              output: vm.selectedOutputType),
+                            lit: lastEdited)
+                    .padding(.horizontal, QM.Space.s16)
+                    .onChange(of: vm.role) { _ in lastEdited = .role }
+                    .onChange(of: vm.goal) { _ in lastEdited = .goal }
+                    .onChange(of: vm.extraInfo) { _ in lastEdited = .extras }
+                    .onChange(of: vm.selectedTone) { _ in lastEdited = .tone }
+                    .onChange(of: vm.selectedOutputType) { _ in lastEdited = .output }
+
+                SectionDivider()
+
+                // Actions/Prompt Form
+                ActionRow(primaryLabel: vm.isGenerating ? "Working…" : "Create prompt",
+                          isLoading: vm.isGenerating,
+                          isEnabled: !vm.goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                          hint: "Add a goal to get started.",
+                          onPrimary: { vm.generate() },
+                          onClear: { vm.clear(); showFolderInput = false; lastEdited = nil })
+            }
 
             let problem = vm.errorMessage.isEmpty ? exporter.errorMessage : vm.errorMessage
             if !problem.isEmpty { FormMessage(text: problem, kind: .error) }
@@ -217,6 +223,95 @@ struct LivePreview: View {
             all += piece
         }
         return all
+    }
+}
+
+// MARK: - Generating panel (Workbench)
+
+/// Shown in place of the form while a generate is in flight. Honest progress:
+/// the two things that really happen, plus the seconds elapsed. No fake bar.
+struct GeneratingPanel: View {
+    @ObservedObject var vm: GenerateViewModel
+
+    private var inputs: [(PromptPart, String, String)] {
+        let all: [(PromptPart, String, String)] = [
+            (.role, "Role", vm.role), (.goal, "Goal", vm.goal), (.extras, "Extras", vm.extraInfo),
+            (.tone, "Tone", vm.selectedTone), (.output, "Output", vm.selectedOutputType)]
+        return all.compactMap { part, label, raw in
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : (part, label, value)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s16) {
+            VStack(alignment: .leading, spacing: QM.Space.s5) {
+                Text("Sent to Claude").font(QM.headingTitle).foregroundColor(QM.textPrimary)
+                VStack(alignment: .leading, spacing: QM.Space.s5) {
+                    ForEach(inputs, id: \.1) { part, label, value in
+                        HStack(alignment: .firstTextBaseline, spacing: QM.Space.s10) {
+                            HStack(spacing: QM.Space.s7) {
+                                ColorKey(color: part.color)
+                                Text(label).font(QM.bodyPrompt).foregroundColor(QM.textSecondary)
+                            }
+                            .frame(width: 88, alignment: .leading)
+                            Text(value).font(QM.bodyPrompt).foregroundColor(QM.textPrimary)
+                                .lineLimit(3)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(QM.Space.s12)
+                .qmBox(fill: QM.field, stroke: QM.borderInk, radius: QM.Radius.window)
+            }
+
+            VStack(alignment: .leading, spacing: QM.Space.s8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Working").font(QM.headingTitle).foregroundColor(QM.textPrimary)
+                    Spacer()
+                    // Text changes once a second; nothing moves, so it is safe
+                    // under Reduce Motion.
+                    TimelineView(.periodic(from: vm.generateStartedAt ?? Date(), by: 1)) { ctx in
+                        Text("\(Int(ctx.date.timeIntervalSince(vm.generateStartedAt ?? ctx.date)))S")
+                            .font(QM.labelControl).foregroundColor(QM.textSecondary)
+                            .monospacedDigit()
+                    }
+                }
+                StepRow(marker: "✓", label: "Inputs sent", state: "DONE", fill: QM.chromeMint)
+                StepRow(marker: "2", label: "Claude writes V1", state: "WORKING", fill: QM.chromeRose)
+            }
+
+            HStack(spacing: QM.Space.s10) {
+                LargeButton(label: "Working…", height: 32, isLoading: true, isEnabled: false) {}
+                SmallButton(label: "Cancel", style: .cancel, height: 32) { vm.cancelGenerate() }
+            }
+        }
+        .padding(.horizontal, QM.Space.s16)
+        .padding(.vertical, QM.Space.s8)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct StepRow: View {
+    let marker: String
+    let label: String
+    let state: String
+    let fill: Color
+
+    var body: some View {
+        HStack(spacing: QM.Space.s10) {
+            Text(marker)
+                .font(QM.labelControl).foregroundColor(QM.textOnAction)
+                .frame(width: 20, height: 20)
+                .background(Rectangle().fill(fill))
+                .overlay(Rectangle().stroke(QM.borderInk, lineWidth: 1.5))
+                .accessibilityHidden(true)
+            Text(label).font(QM.bodyPrompt).foregroundColor(QM.textPrimary)
+            Spacer()
+            Text(state).font(QM.labelControl).foregroundColor(QM.textSecondary)
+        }
+        .frame(minHeight: 28)
+        .accessibilityElement(children: .combine)
     }
 }
 
