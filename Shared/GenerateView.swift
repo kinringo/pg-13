@@ -96,7 +96,15 @@ struct GenerateView: View {
             // Generated Prompt
             if vm.hasResult {
                 Rectangle().fill(QM.borderDivider).frame(height: QM.hairline)
+                // Workbench 03: once there is more than one version, the compare
+                // view stands in for the plain result text (Edit still shows it).
+                let comparing = vm.versions.count > 1 && !vm.isEditing
+                if comparing {
+                    VersionCompare(versions: vm.resolvedVersions, selected: $vm.selectedVersion,
+                                   onUse: { vm.useVersion($0) })
+                }
                 ResultSection(
+                    showsText: !comparing,
                     title: "Generated Result",
                     text: $vm.generatedPrompt,
                     version: vm.version,
@@ -114,7 +122,7 @@ struct GenerateView: View {
                     onShare: { vm.share() },
                     onSave: { vm.save(folder: $0) },
                     onExportMD: exportMD,
-                    onDiscard: { vm.generatedPrompt = ""; vm.version = 0; showFolderInput = false })
+                    onDiscard: { vm.discardResult(); showFolderInput = false })
                 .id(generatedResultID)
             }
         }
@@ -315,6 +323,119 @@ private struct StepRow: View {
     }
 }
 
+// MARK: - Versions (Workbench)
+
+/// Line-level difference between two versions of a prompt.
+enum LineDiff {
+    enum Kind { case same, added, removed }
+    typealias Line = (kind: Kind, text: String)
+
+    // shortcut: O(lines^2) longest-common-subsequence table; fine for prompts
+    // (a few hundred lines at most), revisit if versions get much longer.
+    static func diff(old: String, new: String) -> [Line] {
+        let a = old.components(separatedBy: "\n"), b = new.components(separatedBy: "\n")
+        let n = a.count, m = b.count
+        var lcs = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
+        for i in stride(from: n - 1, through: 0, by: -1) {
+            for j in stride(from: m - 1, through: 0, by: -1) {
+                lcs[i][j] = a[i] == b[j] ? lcs[i + 1][j + 1] + 1 : max(lcs[i + 1][j], lcs[i][j + 1])
+            }
+        }
+        var out: [Line] = []
+        var i = 0, j = 0
+        while i < n && j < m {
+            if a[i] == b[j] { out.append((.same, b[j])); i += 1; j += 1 }
+            else if lcs[i + 1][j] >= lcs[i][j + 1] { out.append((.removed, a[i])); i += 1 }
+            else { out.append((.added, b[j])); j += 1 }
+        }
+        while i < n { out.append((.removed, a[i])); i += 1 }
+        while j < m { out.append((.added, b[j])); j += 1 }
+        return out
+    }
+}
+
+/// Version buttons, the request that made the selected version, and its lines
+/// marked against the version before it.
+struct VersionCompare: View {
+    let versions: [PromptVersion]
+    @Binding var selected: Int
+    let onUse: (Int) -> Void
+
+    private var current: PromptVersion? { versions.first { $0.id == selected } ?? versions.last }
+    private var lines: [LineDiff.Line] {
+        guard let cur = current else { return [] }
+        guard let idx = versions.firstIndex(of: cur), idx > 0 else {
+            return cur.text.components(separatedBy: "\n").map { (.same, $0) }
+        }
+        return LineDiff.diff(old: versions[idx - 1].text, new: cur.text)
+    }
+
+    var body: some View {
+        let diff = lines
+        let added = diff.filter { $0.kind == .added }.count
+        let removed = diff.filter { $0.kind == .removed }.count
+        VStack(alignment: .leading, spacing: QM.Space.s8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Versions").font(QM.headingTitle).foregroundColor(QM.textPrimary)
+                Spacer()
+                Text("+\(added) −\(removed)").font(QM.labelControl).foregroundColor(QM.textPrimary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: QM.Space.s8) {
+                    ForEach(versions) { v in
+                        let on = v.id == current?.id
+                        Button { selected = v.id } label: {
+                            VStack(alignment: .leading, spacing: QM.Space.s2) {
+                                Text("V\(v.id)").font(QM.labelSection)
+                                Text(v.request ?? "First draft").font(QM.labelControl).lineLimit(1)
+                            }
+                            .foregroundColor(QM.textOnAction)
+                            .padding(.horizontal, QM.Space.s10)
+                            .frame(minWidth: 96, maxWidth: 160, minHeight: 44, alignment: .leading)
+                            .qmBox(fill: on ? QM.chromeRose : QM.control, stroke: QM.borderInk,
+                                   radius: QM.Radius.sm)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+            if let cur = current {
+                Text(cur.request.map { "You asked: \u{201C}\($0)\u{201D}" } ?? "Generated from your inputs")
+                    .font(QM.bodyPrompt).foregroundColor(QM.textSecondary)
+            }
+            VStack(alignment: .leading, spacing: QM.Space.s2) {
+                ForEach(Array(diff.enumerated()), id: \.offset) { _, line in
+                    HStack(alignment: .firstTextBaseline, spacing: QM.Space.s8) {
+                        Text(line.kind == .added ? "+" : line.kind == .removed ? "\u{2212}" : " ")
+                            .font(QM.labelSection).frame(width: 10)
+                            .accessibilityLabel(line.kind == .added ? "added" : line.kind == .removed ? "removed" : "")
+                        Text(line.text.isEmpty ? " " : line.text)
+                            .font(QM.bodyPrompt)
+                            .strikethrough(line.kind == .removed)
+                            .foregroundColor(line.kind == .removed ? QM.textSecondary : QM.textPrimary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, QM.Space.s5)
+                    .padding(.vertical, QM.Space.s2)
+                    .background(line.kind == .added ? QM.chromeMint.opacity(0.6) : Color.clear)
+                }
+            }
+            .padding(QM.Space.s10)
+            .qmBox(fill: QM.control, stroke: QM.borderInk, radius: QM.Radius.window)
+            HStack {
+                Text("Green lines were added in this version. Struck lines were removed.")
+                    .font(QM.labelControl).foregroundColor(QM.textSecondary)
+                Spacer()
+                if let cur = current, cur.id != versions.last?.id {
+                    SmallButton(label: "Use V\(cur.id)", style: .label) { onUse(cur.id) }
+                }
+            }
+        }
+        .padding(.horizontal, QM.Space.s16)
+    }
+}
+
 // MARK: - SkillView
 
 struct SkillView: View {
@@ -491,6 +612,8 @@ struct ActionRow: View {
 // MARK: - ResultSection (Form/Text Area, Form/Inline Input, Toolbar/Result Actions)
 
 struct ResultSection: View {
+    /// false hides the result text: the Workbench compare view shows it instead.
+    var showsText: Bool = true
     let title: String
     @Binding var text: String
     let version: Int
@@ -515,7 +638,9 @@ struct ResultSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: QM.Space.s10) {
-            if isEditing {
+            if !showsText && !isEditing {
+                EmptyView()
+            } else if isEditing {
                 VStack(alignment: .leading, spacing: QM.Space.s4) {
                     header
                     TextEditor(text: $text)

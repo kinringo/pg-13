@@ -56,6 +56,14 @@ class AppState: ObservableObject {
 
 // MARK: - GenerateViewModel
 
+/// One step in a prompt's history. The newest version's text lives in
+/// `generatedPrompt` (it can be edited in place); `text` here is the frozen copy.
+struct PromptVersion: Identifiable, Equatable {
+    let id: Int          // the version number: 1, 2, 3...
+    var text: String
+    let request: String? // the refine request that produced it; nil for V1
+}
+
 class GenerateViewModel: ObservableObject {
     @Published var role: String = ""
     @Published var goal: String = ""
@@ -78,6 +86,10 @@ class GenerateViewModel: ObservableObject {
     /// When the current generate started, for the elapsed counter on the
     /// Generating panel.
     @Published var generateStartedAt: Date? = nil
+    /// Workbench history for the current prompt, oldest first.
+    @Published var versions: [PromptVersion] = []
+    /// The version shown in the compare view.
+    @Published var selectedVersion: Int = 0
     private var generateTask: Task<Void, Never>? = nil
 
     let tones = ["Professional","Casual","Concise","Detailed","Creative",
@@ -91,6 +103,7 @@ class GenerateViewModel: ObservableObject {
         role = ""; goal = ""; extraInfo = ""
         selectedTone = ""; selectedOutputType = ""
         generatedPrompt = ""; errorMessage = ""; version = 0
+        versions = []; selectedVersion = 0
         isEditing = false; refineInput = ""; savedMessage = ""
         copyFlash = false; shareFlash = false
     }
@@ -113,7 +126,13 @@ class GenerateViewModel: ObservableObject {
                 let result = try await ClaudeService.shared.generate(
                     systemPrompt: system, userMessage: message, maxTokens: maxTokens)
                 guard !Task.isCancelled else { return }
-                await MainActor.run { self.generatedPrompt = result; self.version += 1; self.isGenerating = false }
+                await MainActor.run {
+                    // A fresh generate starts a fresh history.
+                    self.generatedPrompt = result; self.version = 1
+                    self.versions = [PromptVersion(id: 1, text: result, request: nil)]
+                    self.selectedVersion = 1
+                    self.isGenerating = false
+                }
             } catch {
                 // A cancel is the user's choice, not a failure: no error message.
                 guard !Task.isCancelled else { return }
@@ -136,6 +155,7 @@ class GenerateViewModel: ObservableObject {
         guard !isRefining else { return }
         isRefining = true; errorMessage = ""
         let request = refineInput
+        let base = generatedPrompt  // may include hand edits; freeze what was refined
         let (system, maxTokens) = (buildRefineSystemPrompt(), maxTokensForRequest)
         let message = "Prompt to revise:\n\(generatedPrompt)\n\nRequested change:\n\(request.capped(1000))"
         Task {
@@ -143,7 +163,10 @@ class GenerateViewModel: ObservableObject {
                 let result = try await ClaudeService.shared.generate(
                     systemPrompt: system, userMessage: message, maxTokens: maxTokens)
                 await MainActor.run {
+                    self.freezeLatest(as: base)
                     self.generatedPrompt = result; self.version += 1
+                    self.versions.append(PromptVersion(id: self.version, text: result, request: request))
+                    self.selectedVersion = self.version
                     // Keep anything typed while the request was running.
                     if self.refineInput == request { self.refineInput = "" }
                     self.isRefining = false
@@ -152,6 +175,33 @@ class GenerateViewModel: ObservableObject {
                 await MainActor.run { self.handle(error); self.isRefining = false }
             }
         }
+    }
+
+    /// Versions with the newest one's text read live from `generatedPrompt`.
+    var resolvedVersions: [PromptVersion] {
+        guard var last = versions.last else { return [] }
+        last.text = generatedPrompt
+        return versions.dropLast() + [last]
+    }
+
+    /// Makes an older version the newest one. History is kept: the old text
+    /// comes back as a new version, so nothing is overwritten.
+    func useVersion(_ id: Int) {
+        guard id != version, let old = resolvedVersions.first(where: { $0.id == id }) else { return }
+        freezeLatest(as: generatedPrompt)
+        version += 1
+        generatedPrompt = old.text
+        versions.append(PromptVersion(id: version, text: old.text, request: "Went back to V\(id)"))
+        selectedVersion = version
+    }
+
+    /// The trash icon: clears the result and its history. Nothing saved is touched.
+    func discardResult() {
+        generatedPrompt = ""; version = 0; versions = []; selectedVersion = 0
+    }
+
+    private func freezeLatest(as text: String) {
+        if !versions.isEmpty { versions[versions.count - 1].text = text }
     }
 
     func save(folder: String?) {
@@ -245,6 +295,8 @@ class GenerateViewModel: ObservableObject {
     func populate(from record: PromptRecord) {
         role = record.role ?? ""; goal = record.goal; extraInfo = ""
         generatedPrompt = record.generated_prompt; version = 1
+        versions = [PromptVersion(id: 1, text: record.generated_prompt, request: nil)]
+        selectedVersion = 1
         isEditing = false; refineInput = ""
         errorMessage = ""; savedMessage = ""; copyFlash = false; shareFlash = false
         selectedTone = record.tone ?? ""; selectedOutputType = record.style ?? ""
