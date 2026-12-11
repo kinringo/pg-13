@@ -262,7 +262,8 @@ struct ProfileView: View {
             } catch ServiceError.emailNotConfirmed {
                 // Signed up earlier but never entered the code: send a fresh one.
                 showCodeStep(for: e)
-                try? await auth.resendSignUpCode(email: e)
+                do { try await auth.resendSignUpCode(email: e) }
+                catch { errorMessage = "We couldn't send a new code. " + Self.message(for: error) }
             } catch ServiceError.accountAlreadyExists {
                 // Keep the password: the SIGN IN tap that follows can use it.
                 noticeMessage = ServiceError.accountAlreadyExists.localizedDescription

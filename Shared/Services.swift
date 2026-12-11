@@ -692,6 +692,9 @@ class HistoryStore {
                 try? FileManager.default.removeItem(at: backup)
                 try? FileManager.default.moveItem(at: fileURL, to: backup)
             } else {
+                // shortcut: if this write fails the file keeps every record, so the next
+                // sign-in re-uploads ones already saved (duplicates, never loss). Upgrade
+                // by surfacing the error if duplicates are ever reported.
                 try? writeAll(leftover)
             }
         }

@@ -91,6 +91,15 @@ class GenerateViewModel: ObservableObject {
     /// The version shown in the compare view.
     @Published var selectedVersion: Int = 0
     private var generateTask: Task<Void, Never>? = nil
+    private var refineTask: Task<Void, Never>? = nil
+
+    /// Drops any in-flight request, so a late reply can't land on a form the
+    /// user has since cleared or replaced.
+    private func cancelWork() {
+        generateTask?.cancel(); generateTask = nil
+        refineTask?.cancel(); refineTask = nil
+        isGenerating = false; isRefining = false
+    }
 
     let tones = ["Professional","Casual","Concise","Detailed","Creative",
                  "Persuasive","Technical","Empathetic","Formal","Playful"]
@@ -100,6 +109,7 @@ class GenerateViewModel: ObservableObject {
     var hasResult: Bool { !generatedPrompt.isEmpty }
 
     func clear() {
+        cancelWork()
         role = ""; goal = ""; extraInfo = ""
         selectedTone = ""; selectedOutputType = ""
         generatedPrompt = ""; errorMessage = ""; version = 0
@@ -158,11 +168,12 @@ class GenerateViewModel: ObservableObject {
         let base = generatedPrompt  // may include hand edits; freeze what was refined
         let (system, maxTokens) = (buildRefineSystemPrompt(), maxTokensForRequest)
         let message = "Prompt to revise:\n\(generatedPrompt)\n\nRequested change:\n\(request.capped(1000))"
-        Task {
+        refineTask = Task {
             do {
                 let result = try await ClaudeService.shared.generate(
                     systemPrompt: system, userMessage: message, maxTokens: maxTokens)
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
                     self.freezeLatest(as: base)
                     self.generatedPrompt = result; self.version += 1
                     self.versions.append(PromptVersion(id: self.version, text: result, request: request))
@@ -172,6 +183,7 @@ class GenerateViewModel: ObservableObject {
                     self.isRefining = false
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 await MainActor.run { self.handle(error); self.isRefining = false }
             }
         }
@@ -197,6 +209,7 @@ class GenerateViewModel: ObservableObject {
 
     /// The trash icon: clears the result and its history. Nothing saved is touched.
     func discardResult() {
+        cancelWork()
         generatedPrompt = ""; version = 0; versions = []; selectedVersion = 0
     }
 
@@ -289,7 +302,9 @@ class GenerateViewModel: ObservableObject {
         // Pasted keys often carry a trailing space or newline, which the API rejects with a 401.
         let key = inlineAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { errorMessage = "Paste a key first, then tap SAVE."; return }
-        KeychainHelper.save(key, key: "anthropic_api_key")
+        guard KeychainHelper.save(key, key: "anthropic_api_key") else {
+            errorMessage = "Couldn't save the key to your Keychain. Try again."; return
+        }
         showAPIKeyField = false; inlineAPIKey = ""; errorMessage = ""
     }
 
@@ -307,6 +322,7 @@ class GenerateViewModel: ObservableObject {
     /// Replaces the whole form, so nothing from the previous session (extras,
     /// a half-typed refinement, an old error) rides along on the next generate.
     func populate(from record: PromptRecord) {
+        cancelWork()
         role = record.role ?? ""; goal = record.goal; extraInfo = ""
         generatedPrompt = record.generated_prompt
         // Bring back the kept history; the record's own text is the newest version.
@@ -400,8 +416,16 @@ class SkillViewModel: ObservableObject {
     @Published var showAPIKeyField = false
 
     var hasResult: Bool { !generated.isEmpty }
+    private var workTask: Task<Void, Never>? = nil
+
+    /// Drops any in-flight generate or refine; see GenerateViewModel.cancelWork.
+    private func cancelWork() {
+        workTask?.cancel(); workTask = nil
+        isGenerating = false; isRefining = false
+    }
 
     func clear() {
+        cancelWork()
         name = ""; purpose = ""; steps = ""
         generated = ""; errorMessage = ""; version = 0
         isEditing = false; refineInput = ""; savedMessage = ""
@@ -418,12 +442,16 @@ class SkillViewModel: ObservableObject {
         }
         errorMessage = ""; isGenerating = true
         let message = userMessage
-        Task {
+        workTask = Task {
             do {
                 let result = try await ClaudeService.shared.generate(
                     systemPrompt: Self.systemPrompt, userMessage: message, maxTokens: 1500)
-                await MainActor.run { self.generated = result; self.version += 1; self.isGenerating = false }
+                await MainActor.run {
+                    guard !Task.isCancelled else { return }
+                    self.generated = result; self.version += 1; self.isGenerating = false
+                }
             } catch {
+                guard !Task.isCancelled else { return }
                 await MainActor.run { self.handle(error); self.isGenerating = false }
             }
         }
@@ -432,7 +460,9 @@ class SkillViewModel: ObservableObject {
     func saveAPIKey() {
         let key = inlineAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { errorMessage = "Paste a key first, then tap SAVE."; return }
-        KeychainHelper.save(key, key: "anthropic_api_key")
+        guard KeychainHelper.save(key, key: "anthropic_api_key") else {
+            errorMessage = "Couldn't save the key to your Keychain. Try again."; return
+        }
         showAPIKeyField = false; inlineAPIKey = ""; errorMessage = ""
     }
 
@@ -452,16 +482,18 @@ class SkillViewModel: ObservableObject {
         isRefining = true; errorMessage = ""
         let request = refineInput
         let message = "SKILL.md to revise:\n\(generated)\n\nRequested change:\n\(request.capped(1000))"
-        Task {
+        workTask = Task {
             do {
                 let result = try await ClaudeService.shared.generate(
                     systemPrompt: Self.refinePrompt, userMessage: message, maxTokens: 1500)
                 await MainActor.run {
+                    guard !Task.isCancelled else { return }
                     self.generated = result; self.version += 1
                     if self.refineInput == request { self.refineInput = "" }
                     self.isRefining = false
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 await MainActor.run { self.handle(error); self.isRefining = false }
             }
         }
@@ -516,7 +548,14 @@ class SkillViewModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { self.shareFlash = false }
     }
 
+    /// The trash icon: clears the result. Nothing saved is touched.
+    func discardResult() {
+        cancelWork()
+        generated = ""; version = 0
+    }
+
     func populate(from record: PromptRecord) {
+        cancelWork()
         name = record.goal; purpose = record.role ?? ""; steps = ""
         generated = record.generated_prompt; version = 1; isEditing = false
         refineInput = ""; errorMessage = ""; savedMessage = ""
@@ -595,16 +634,24 @@ class SavedViewModel: ObservableObject {
     }
 
     func openFolder(_ name: String) {
-        selectedFolder = DefaultFolder.isGeneral(name) ? DefaultFolder.name : name
+        let target = DefaultFolder.isGeneral(name) ? DefaultFolder.name : name
+        selectedFolder = target
         isLoading = true; errorMessage = ""
         Task {
             do {
                 let result = DefaultFolder.isGeneral(name)
                     ? try await CloudHistoryStore.shared.fetchGeneral()
                     : try await CloudHistoryStore.shared.fetchFolder(name)
-                await MainActor.run { self.folderRecords = result; self.isLoading = false }
+                await MainActor.run {
+                    // A slower reply for a folder the user already left must not overwrite this one.
+                    guard self.selectedFolder == target else { return }
+                    self.folderRecords = result; self.isLoading = false
+                }
             } catch {
-                await MainActor.run { self.errorMessage = error.localizedDescription; self.isLoading = false }
+                await MainActor.run {
+                    guard self.selectedFolder == target else { return }
+                    self.errorMessage = error.localizedDescription; self.isLoading = false
+                }
             }
         }
     }
