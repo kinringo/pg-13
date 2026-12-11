@@ -58,6 +58,13 @@ enum DefaultFolder {
 
 /// One saved row. For a skill, `goal` holds the skill name, `role` what it
 /// does and when to use it, and `generated_prompt` the SKILL.md text.
+/// One kept version of a saved prompt (supabase/versions.sql).
+struct SavedVersion: Codable, Equatable {
+    let v: Int
+    let text: String
+    let request: String?
+}
+
 struct PromptRecord: Codable, Identifiable {
     let id: String
     let goal: String
@@ -73,6 +80,9 @@ struct PromptRecord: Codable, Identifiable {
     /// Claude's short title (supabase/title.sql). Nil on rows saved before it
     /// existed, by older builds, or when the title call failed.
     var title: String? = nil
+    /// Every version the user chose to keep, oldest first. Nil on rows saved
+    /// before the column existed, or when only the final version was kept.
+    var versions: [SavedVersion]? = nil
 
     var recordKind: RecordKind { kind ?? .prompt }
     /// What the Saved list shows: the short title, else the goal.
@@ -81,7 +91,8 @@ struct PromptRecord: Codable, Identifiable {
     func withFolder(_ folder: String?) -> PromptRecord {
         PromptRecord(id: id, goal: goal, role: role, tone: tone, style: style,
                      generated_prompt: generated_prompt, folder: folder,
-                     created_at: created_at, used: used, kind: kind, title: title)
+                     created_at: created_at, used: used, kind: kind, title: title,
+                     versions: versions)
     }
 
     var displayDate: String {

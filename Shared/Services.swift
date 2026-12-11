@@ -499,6 +499,17 @@ class CloudHistoryStore {
     func savePrompt(goal: String, role: String, tone: String, style: String,
                     prompt: String, folder: String?, kind: RecordKind = .prompt,
                     title: String? = nil) async throws -> String? {
+        try await savePrompt(goal: goal, role: role, tone: tone, style: style, prompt: prompt,
+                             folder: folder, kind: kind, title: title, versions: nil).folder
+    }
+
+    /// Saves with optional version history. If the `versions` column does not
+    /// exist yet (supabase/versions.sql not run), the save is retried without
+    /// it, so the prompt itself is never lost; `versionsSaved` says which.
+    func savePrompt(goal: String, role: String, tone: String, style: String,
+                    prompt: String, folder: String?, kind: RecordKind = .prompt,
+                    title: String?, versions: [SavedVersion]?) async throws
+        -> (folder: String?, versionsSaved: Bool) {
         let folder = try await canonicalFolder(folder)
         struct Body: Codable {
             let goal, generated_prompt: String
@@ -506,17 +517,27 @@ class CloudHistoryStore {
             let used: Bool
             let kind: RecordKind
             let title: String?
+            let versions: [SavedVersion]?  // nil is left out of the JSON
         }
-        let data = try JSONEncoder().encode(Body(
-            goal: goal, generated_prompt: prompt,
-            role: role.isEmpty ? nil : role,
-            tone: tone.isEmpty ? nil : tone,
-            style: style.isEmpty ? nil : style,
-            folder: folder, used: false, kind: kind, title: title))
-        let req = try await makeRequest(queryItems: [], method: "POST",
-                                        body: data, prefer: "return=minimal")
-        _ = try await run(req, "Save")
-        return folder
+        func post(_ versions: [SavedVersion]?) async throws {
+            let data = try JSONEncoder().encode(Body(
+                goal: goal, generated_prompt: prompt,
+                role: role.isEmpty ? nil : role,
+                tone: tone.isEmpty ? nil : tone,
+                style: style.isEmpty ? nil : style,
+                folder: folder, used: false, kind: kind, title: title, versions: versions))
+            let req = try await makeRequest(queryItems: [], method: "POST",
+                                            body: data, prefer: "return=minimal")
+            _ = try await run(req, "Save")
+        }
+        guard let versions, !versions.isEmpty else { try await post(nil); return (folder, false) }
+        do {
+            try await post(versions)
+            return (folder, true)
+        } catch ServiceError.httpError(let code, let msg) where code == 400 && msg.contains("versions") {
+            try await post(nil)
+            return (folder, false)
+        }
     }
 
     /// Returns the folder name actually stored (see `canonicalFolder`).

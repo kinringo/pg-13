@@ -14,9 +14,14 @@ struct GenerateView: View {
     @State private var folderName = ""
     /// The field edited last. Its words light up in the live preview.
     @State private var lastEdited: PromptPart? = nil
+    /// Workbench 04: the Save form replaces the screen while it is open.
+    @State private var showSaveForm = false
 
     var body: some View {
         ScreenScroll(scrollTarget: vm.hasResult ? vm.version : 0, spacing: QM.Space.s20) {
+          if showSaveForm {
+            SaveForm(vm: vm) { showSaveForm = false }
+          } else {
 
 
             if vm.showAPIKeyField {
@@ -105,6 +110,7 @@ struct GenerateView: View {
                 }
                 ResultSection(
                     showsText: !comparing,
+                    onOpenSave: { vm.errorMessage = ""; showSaveForm = true },
                     title: "Generated Result",
                     text: $vm.generatedPrompt,
                     version: vm.version,
@@ -120,11 +126,12 @@ struct GenerateView: View {
                     onRefine: { vm.refine() },
                     onCopy: { vm.copy() },
                     onShare: { vm.share() },
-                    onSave: { vm.save(folder: $0) },
+                    onSave: { _ in showSaveForm = true },
                     onExportMD: exportMD,
                     onDiscard: { vm.discardResult(); showFolderInput = false })
                 .id(generatedResultID)
             }
+          }
         }
 #if os(iOS)
         .sheet(isPresented: $exporter.isPresentingShare) {
@@ -436,6 +443,151 @@ struct VersionCompare: View {
     }
 }
 
+// MARK: - Save form (Workbench)
+
+/// Workbench 04. Replaces the Prompt screen in place (a separate sheet window
+/// would fight the non-activating panel for text input). Title from Claude,
+/// a folder, and whether to keep every version.
+struct SaveForm: View {
+    @ObservedObject var vm: GenerateViewModel
+    let onClose: () -> Void
+
+    @State private var title = ""
+    @State private var titleEdited = false
+    @State private var suggesting = true
+    @State private var folders: [String] = []
+    @State private var folder: String? = nil   // nil is General
+    @State private var newFolder = ""
+    @State private var keepVersions = true
+
+    private var target: String? {
+        let typed = newFolder.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? folder : typed
+    }
+    private var signedIn: Bool { AuthService.shared.isSignedIn }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s16) {
+            VStack(alignment: .leading, spacing: QM.Space.s4) {
+                HStack {
+                    FieldLabel(text: "Title")
+                    Spacer()
+                    if suggesting {
+                        Text("Suggesting…").font(QM.labelControl).foregroundColor(QM.textSecondary)
+                    } else if !titleEdited && !title.isEmpty {
+                        Text("SUGGESTED").font(QM.labelControl).foregroundColor(QM.textOnAction)
+                            .padding(.horizontal, QM.Space.s5).padding(.vertical, QM.Space.s2)
+                            .background(Rectangle().fill(QM.chromeMint))
+                            .overlay(Rectangle().stroke(QM.borderInk, lineWidth: 1.5))
+                    }
+                }
+                FieldInput(placeholder: "A few words you will recognize", text: $title)
+                    .onChange(of: title) { _ in if !suggesting { titleEdited = true } }
+                Text("Claude wrote this from your goal. Edit it if you like.")
+                    .font(QM.labelControl).foregroundColor(QM.textSecondary)
+            }
+
+            VStack(alignment: .leading, spacing: QM.Space.s5) {
+                FieldLabel(text: "Folder")
+                FlowChoices(options: [DefaultFolder.name] + folders,
+                            selected: newFolder.isEmpty ? DefaultFolder.display(folder) : nil) { name in
+                    folder = name == DefaultFolder.name ? nil : name
+                    newFolder = ""
+                }
+                Text("Or start a new folder").font(QM.labelControl).foregroundColor(QM.textSecondary)
+                FieldInput(placeholder: "New folder name", text: $newFolder)
+            }
+
+            VStack(alignment: .leading, spacing: QM.Space.s5) {
+                Text("What gets saved").font(QM.headingTitle).foregroundColor(QM.textPrimary)
+                VStack(alignment: .leading, spacing: QM.Space.s8) {
+                    summaryRow("Inputs", "Role, goal, extras, tone, output")
+                    summaryRow("Versions", vm.versions.count > 1 && keepVersions
+                               ? "V1 to V\(vm.version) (V\(vm.version) opens first)" : "V\(vm.version) only")
+                    if vm.versions.count > 1 {
+                        Rectangle().fill(QM.borderDivider).frame(height: QM.hairline)
+                        Toggle("Keep every version, not only V\(vm.version)", isOn: $keepVersions)
+                            .font(QM.bodyPrompt).foregroundColor(QM.textPrimary)
+#if os(macOS)
+                            .toggleStyle(.checkbox)
+#endif
+                            .tint(QM.actionPrimary)
+                            .frame(minHeight: 32)
+                    }
+                }
+                .padding(QM.Space.s12)
+                .qmBox(fill: QM.field, stroke: QM.borderInk, radius: QM.Radius.window)
+            }
+
+            if !signedIn {
+                FormMessage(text: "Sign in on the Profile tab to save prompts.", kind: .notice)
+            }
+            if !vm.errorMessage.isEmpty { FormMessage(text: vm.errorMessage, kind: .error) }
+
+            HStack(spacing: QM.Space.s10) {
+                SmallButton(label: "Cancel", style: .cancel, height: 32, action: onClose)
+                Spacer()
+                LargeButton(label: "Save to \(DefaultFolder.display(target))", height: 32,
+                            isLoading: vm.isSaving,
+                            isEnabled: signedIn && !suggesting
+                                && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                    vm.save(folder: target, title: title, keepVersions: keepVersions, onSaved: onClose)
+                }
+            }
+        }
+        .padding(.horizontal, QM.Space.s16)
+        .padding(.vertical, QM.Space.s8)
+        .task {
+            // Both in parallel: the title is the slow one (one short Claude call).
+            async let names = try? CloudHistoryStore.shared.fetchFolderNames()
+            async let suggested = vm.suggestTitle()
+            folders = (await names ?? []).map(\.name).filter { !DefaultFolder.isGeneral($0) }
+            title = await suggested ?? Markdown.displayName(goal: vm.goal, title: nil)
+            suggesting = false
+        }
+    }
+
+    private func summaryRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(label).font(QM.bodyPrompt).foregroundColor(QM.textSecondary)
+            Spacer()
+            Text(value).font(QM.bodyPrompt).foregroundColor(QM.textPrimary).multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+/// Single-choice tiles that wrap onto new lines. The selected one is peach
+/// ("where you are") and carries a filled square, so it reads without colour.
+private struct FlowChoices: View {
+    let options: [String]
+    let selected: String?
+    let onPick: (String) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: QM.Space.s8)],
+                  alignment: .leading, spacing: QM.Space.s8) {
+            ForEach(options, id: \.self) { name in
+                let on = name == selected
+                Button { onPick(name) } label: {
+                    HStack(spacing: QM.Space.s8) {
+                        Rectangle().fill(on ? QM.actionPrimary : QM.control)
+                            .frame(width: 12, height: 12)
+                            .overlay(Rectangle().stroke(QM.borderInk, lineWidth: 1.5))
+                        Text(name).font(QM.labelControl).foregroundColor(QM.textOnAction).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, QM.Space.s10)
+                    .frame(minHeight: 40)
+                    .qmBox(fill: on ? QM.chromeRose : QM.control, stroke: QM.borderInk, radius: QM.Radius.sm)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+}
+
 // MARK: - SkillView
 
 struct SkillView: View {
@@ -614,6 +766,9 @@ struct ActionRow: View {
 struct ResultSection: View {
     /// false hides the result text: the Workbench compare view shows it instead.
     var showsText: Bool = true
+    /// Workbench: when set, one Save action opens the Save form in place of
+    /// "Save to General" and the inline folder field.
+    var onOpenSave: (() -> Void)? = nil
     let title: String
     @Binding var text: String
     let version: Int
@@ -662,14 +817,16 @@ struct ResultSection: View {
                 SmallButton(label: "Export MD", action: onExportMD)
                 ResultToolbar(items: [
                     (.copy, copyFlash ? "Copied" : "Copy", copyFlash, onCopy),
+                ] + (onOpenSave == nil ? [
                     (.folder, "Save to a folder", showFolderInput, { showFolderInput.toggle() }),
+                ] : []) + [
                     (.share, "Share", shareFlash, {
 #if os(iOS)
                         showShareSheet = true
 #endif
                         onShare()
                     }),
-                    (.save, "Save to General", false, { onSave(nil) }),
+                    (.save, onOpenSave == nil ? "Save to General" : "Save", false, { (onOpenSave ?? { onSave(nil) })() }),
                     (.edit, isEditing ? "Done editing" : "Edit", isEditing, { isEditing.toggle() }),
                     (.delete, "Clear result", false, onDiscard),
                 ])
