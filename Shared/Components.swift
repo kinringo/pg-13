@@ -1047,3 +1047,231 @@ struct ScreenFooter: View {
         }
     }
 }
+
+// MARK: - Workbench (Figma 11 · Workbench Flow)
+//
+// The Prompt tab's parts, built to the Workbench frames: a heading whose
+// subtitle says what the current state is for, a pinned footer with 44pt
+// buttons, labelled 36pt fields, and ink-outlined cards (2pt, radius 6 or 8).
+
+/// page-heading: Manrope 20 title, 12pt subtitle, hairline under it.
+struct WBHeading: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s2) {
+            Text(title).font(QM.wbTitle).foregroundColor(QM.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle).font(QM.wbSubtitle).foregroundColor(QM.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, QM.Space.s16)
+        .padding(.top, QM.Space.s12 + QM.Space.s2)
+        .padding(.bottom, QM.Space.s12)
+        .overlay(alignment: .bottom) { Rectangle().fill(QM.borderDivider).frame(height: QM.hairline) }
+    }
+}
+
+/// footer: pinned under the scrolling content, card fill, 2pt ink rule on top.
+struct WBFooter<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: QM.Space.s8) { content() }
+            .padding(.horizontal, QM.Space.s16)
+            .padding(.vertical, QM.Space.s12)
+            .frame(maxWidth: .infinity, minHeight: 70)
+            .background(QM.wbCard)
+            .overlay(alignment: .top) { Rectangle().fill(QM.borderInk).frame(height: QM.stroke) }
+    }
+}
+
+/// button/outline, button/go and button/disabled: Space Mono Bold 12 caps.
+struct WBButton: View {
+    enum Style { case outline, go }
+
+    let label: String
+    var style: Style = .outline
+    var height: CGFloat = 44
+    var padding: CGFloat = 18
+    var isEnabled = true
+    var isLoading = false
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Text(label.uppercased())
+                    .font(QM.wbButton).tracking(1)
+                    .foregroundColor(isEnabled ? QM.textPrimary : QM.textSecondary)
+                    .lineLimit(1)
+                    .opacity(isLoading ? 0 : 1)
+                if isLoading { ProgressView().controlSize(.small) }
+            }
+            .padding(.horizontal, padding)
+            .frame(minWidth: height, minHeight: height, maxHeight: height)
+            .background(RoundedRectangle(cornerRadius: QM.Radius.sm).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: QM.Radius.sm)
+                .strokeBorder(isEnabled ? QM.borderInk : QM.textDisabled,
+                              style: StrokeStyle(lineWidth: QM.stroke, dash: isEnabled ? [] : [4, 3])))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled || isLoading)
+#if os(macOS)
+        .onHover { hovered = $0 }
+#endif
+    }
+
+    private var fill: Color {
+        guard isEnabled else { return QM.wbKey }
+        switch style {
+        case .go:      return QM.chromeIce
+        case .outline: return hovered ? QM.wbKey : .clear
+        }
+    }
+}
+
+/// button/more: the ⋯ menu beside Save.
+struct WBMoreMenu<Items: View>: View {
+    @ViewBuilder let items: () -> Items
+
+    var body: some View {
+        Menu { items() } label: {
+            Text("⋯").font(QM.wbButton).foregroundColor(QM.textPrimary)
+        }
+#if os(macOS)
+        .menuStyle(.borderlessButton)
+#endif
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 42, height: 44)
+        .overlay(RoundedRectangle(cornerRadius: QM.Radius.sm).strokeBorder(QM.borderInk, lineWidth: QM.stroke))
+        .contentShape(Rectangle())
+        .help("More actions")
+        .accessibilityLabel("More actions")
+    }
+}
+
+/// input: 13pt text in a card box with a 2pt ink outline.
+struct WBInput: View {
+    let placeholder: String
+    @Binding var text: String
+    var multiline = false
+    var height: CGFloat = 36
+    var onSubmit: (() -> Void)? = nil
+
+    var body: some View {
+        ZStack(alignment: multiline ? .topLeading : .leading) {
+            if text.isEmpty {
+                Text(placeholder).font(QM.wbBody).foregroundColor(QM.textSecondary)
+                    .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
+            }
+#if os(macOS)
+            if multiline {
+                QMTextArea(text: $text, fontSize: 13)
+            } else {
+                QMTextField(placeholder: "", text: $text, fontSize: 13, onSubmit: onSubmit)
+            }
+#else
+            TextField("", text: $text, axis: multiline ? .vertical : .horizontal)
+                .font(QM.wbBody).foregroundColor(QM.textPrimary)
+                .onSubmit { onSubmit?() }
+#endif
+        }
+        .padding(.horizontal, QM.Space.s10)
+        .padding(.vertical, multiline ? QM.Space.s7 : 0)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height,
+               alignment: multiline ? .topLeading : .leading)
+        .qmBox(fill: QM.wbCard, stroke: QM.borderInk)
+    }
+}
+
+/// field: a Medium 12 label, an optional hint ("required" in the accent,
+/// "optional" muted), then the input.
+struct WBField: View {
+    let label: String
+    var hint: String? = nil
+    var hintIsRequired = false
+    let placeholder: String
+    @Binding var text: String
+    var multiline = false
+    var height: CGFloat = 36
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s5) {
+            HStack(spacing: QM.Space.s7) {
+                Text(label).font(QM.wbLabel).foregroundColor(QM.textPrimary)
+                if let hint {
+                    Text(hint).font(QM.wbSubtitle)
+                        .foregroundColor(hintIsRequired ? QM.textAction : QM.textSecondary)
+                }
+            }
+            .accessibilityHidden(true)
+            WBInput(placeholder: placeholder, text: $text, multiline: multiline, height: height)
+                .accessibilityLabel(hint.map { "\(label), \($0)" } ?? label)
+        }
+    }
+}
+
+/// field/tone and field/output: a label over a box showing the value and +.
+/// The box opens in place into the list of options.
+struct WBPicker: View {
+    let label: String
+    let options: [String]
+    @Binding var selection: String
+    @State private var isOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s5) {
+            Text(label).font(QM.wbLabel).foregroundColor(QM.textPrimary).accessibilityHidden(true)
+            VStack(spacing: 0) {
+                Button { withAnimation(.easeOut(duration: 0.15)) { isOpen.toggle() } } label: {
+                    HStack {
+                        Text(selection.isEmpty ? "Any" : selection)
+                            .font(QM.wbBody)
+                            .foregroundColor(selection.isEmpty ? QM.textSecondary : QM.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(isOpen ? "−" : "+").font(QM.wbBody).foregroundColor(QM.textPrimary)
+                    }
+                    .padding(.horizontal, QM.Space.s10)
+                    .frame(height: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(label)
+                .accessibilityValue(selection.isEmpty ? "Any" : selection)
+                .accessibilityHint(isOpen ? "Closes the list" : "Opens the list")
+
+                if isOpen {
+                    Rectangle().fill(QM.borderDivider).frame(height: QM.hairline)
+                    ForEach(options, id: \.self) { option in
+                        let on = option == selection
+                        Button {
+                            selection = on ? "" : option
+                            withAnimation(.easeOut(duration: 0.15)) { isOpen = false }
+                        } label: {
+                            HStack {
+                                Text(option).font(QM.wbBody).foregroundColor(QM.textPrimary)
+                                Spacer(minLength: 0)
+                                if on { Text("✓").font(QM.wbBody).foregroundColor(QM.textPrimary) }
+                            }
+                            .padding(.horizontal, QM.Space.s10)
+                            .frame(height: 28)
+                            .background(on ? QM.wbKey : Color.clear)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                    .padding(.bottom, QM.Space.s2)
+                }
+            }
+            .qmBox(fill: QM.wbCard, stroke: QM.borderInk)
+        }
+    }
+}

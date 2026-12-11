@@ -77,6 +77,10 @@ enum QM {
     /// Title bar. Chrome rose means "where you are", so it is fixed across themes.
     static let windowHeader      = chromeRose
     static let field             = Color.adaptive(light: fieldHex.light, dark: fieldHex.dark)
+    /// Workbench color/card: fields, the result card, the footer bar.
+    static let wbCard            = canvas
+    /// Workbench color/key: the inputs boxes and disabled buttons.
+    static let wbKey             = navStrip
     static let control           = Color.adaptive(light: "FCFAF5", dark: "2B2620")
     static let controlActive     = Color.adaptive(light: "EAE2D3", dark: "342E27")
     static let selected          = Color.adaptive(light: "EAE2D3", dark: "342E27")
@@ -170,6 +174,8 @@ enum QM {
         static let window: CGFloat = 8
         /// Top corners of the primary tabs.
         static let tab: CGFloat = 6
+        /// Workbench progress bar, step markers and the SUGGESTED chip.
+        static let xs: CGFloat = 4
     }
     /// stroke/default. Every drawn object carries a 2pt ink outline; the
     /// outline does the separating, which is what lets the fills stay muted.
@@ -183,6 +189,7 @@ enum QM {
     private static let jbMedium  = "JetBrainsMono-Medium"
     private static let jbBold    = "JetBrainsMono-Bold"
     private static let spaceMono = "SpaceMono-Regular"
+    private static let spaceMonoBold = "SpaceMono-Bold"
     private static let geistRegular = "GeistMono-Regular"
     private static let geistBold    = "GeistMono-Bold"
     /// Manrope ships as a single variable font, so the weight is applied at the
@@ -211,12 +218,34 @@ enum QM {
     /// Body/Reference: JetBrains Mono Regular 16
     static let bodyReference  = Font.custom(jbRegular, size: 16, relativeTo: .callout)
 
+    // Workbench type (Figma 11 · Workbench Flow), used by the Prompt tab.
+    /// page-heading title: Manrope SemiBold 20.
+    static let wbTitle     = headingReference
+    /// Section heads ("Sent to Claude", "Working"): Manrope SemiBold 14.
+    static let wbSection   = headingTitle
+    /// page-heading subtitle and field hints: JetBrains Mono Regular 12.
+    static let wbSubtitle  = Font.custom(jbRegular, size: 12, relativeTo: .caption)
+    /// Field labels: JetBrains Mono Medium 12.
+    static let wbLabel     = Font.custom(jbMedium, size: 12, relativeTo: .caption)
+    /// Field text and the prompt: JetBrains Mono Regular 13.
+    static let wbBody      = Font.custom(jbRegular, size: 13, relativeTo: .footnote)
+    /// Captions under boxes: JetBrains Mono Regular 11.
+    static let wbCaption   = Font.custom(jbRegular, size: 11, relativeTo: .caption2)
+    /// Version chips and step markers: JetBrains Mono Bold 13.
+    static let wbChip      = Font.custom(jbBold, size: 13, relativeTo: .footnote)
+    /// Buttons: Space Mono Bold 12, caps, tracking 1.
+    static let wbButton    = Font.custom(spaceMonoBold, size: 12, relativeTo: .caption)
+    /// "2 OF 3": Space Mono Bold 11.
+    static let wbMeta      = Font.custom(spaceMonoBold, size: 11, relativeTo: .caption2)
+    /// Step state ("DONE"): Space Mono Regular 10.
+    static let wbStepState = Font.custom(spaceMono, size: 10, relativeTo: .caption2)
+
     /// Legacy size-based font, now JetBrains Mono.
     static func mono(_ size: CGFloat) -> Font { .custom(jbRegular, size: size, relativeTo: .body) }
 
     /// Registers the bundled fonts. Call once at launch, before any view draws.
     static func registerFonts() {
-        for name in [jbRegular, jbMedium, jbBold, spaceMono, geistRegular, geistBold, manrope] {
+        for name in [jbRegular, jbMedium, jbBold, spaceMono, spaceMonoBold, geistRegular, geistBold, manrope] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }
