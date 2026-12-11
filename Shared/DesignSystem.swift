@@ -52,74 +52,84 @@ enum QM {
 
     // MARK: Colors (Figma: Colors collection, Light / Dark)
 
-    private static let screenHex = (light: "F1ECF5", dark: "150E1C")
-    private static let fieldHex  = (light: "E2DAE9", dark: "1E1726")
+    // Soft paper (Figma collection PG-13 / Soft paper, 2026-12-11). Warm paper
+    // ground, warm graphite ink, muted pencil chrome. The ink is warm too, so
+    // the page and the text stay in one hue family.
+    private static let screenHex = (light: "F6F1E7", dark: "1E1B17")
+    private static let fieldHex  = (light: "EAE2D3", dark: "2B2620")
 
     // background/*
-    static let canvas            = Color.adaptive(light: "FBF9FD", dark: "0A0510")
+    static let canvas            = Color.adaptive(light: "FCFAF5", dark: "151310")
     static let screen            = Color.adaptive(light: screenHex.light, dark: screenHex.dark)
     // chrome/*. Four roles, each with exactly one job.
-    /// Where you are: the title bar and the current tab.
-    static let chromeRose        = Color(hex: "D48AAD")
-    /// The action: one primary button per screen.
-    static let chromeIce         = Color(hex: "71B7C8")
-    /// Progress: loading and in-flight states.
-    static let chromeMint        = Color(hex: "91CCBB")
-    /// Close and destructive.
-    static let chromeCoral       = Color(hex: "C06A64")
+    /// Where you are: the title bar and the current tab. Peach clay.
+    static let chromeRose        = Color(hex: "E3B7A0")
+    /// The action: one primary button per screen. Faded blue.
+    static let chromeIce         = Color(hex: "A9C3CF")
+    /// Progress: loading, in-flight states, added lines. Sage.
+    static let chromeMint        = Color(hex: "B5C99A")
+    /// Close and destructive. Brick.
+    static let chromeCoral       = Color(hex: "B8644F")
 
     // surface/*
     /// Strip behind the inactive tabs.
-    static let navStrip          = Color.adaptive(light: "E2DAE9", dark: "1E1726")
+    static let navStrip          = Color.adaptive(light: "EAE2D3", dark: "2B2620")
     /// Title bar. Chrome rose means "where you are", so it is fixed across themes.
     static let windowHeader      = chromeRose
     static let field             = Color.adaptive(light: fieldHex.light, dark: fieldHex.dark)
-    static let control           = Color.adaptive(light: "FBF9FD", dark: "1E1726")
-    static let controlActive     = Color.adaptive(light: "E2DAE9", dark: "251E2E")
-    static let selected          = Color.adaptive(light: "E2DAE9", dark: "251E2E")
-    static let badge             = Color.adaptive(light: "E2DAE9", dark: "1E1726")
+    static let control           = Color.adaptive(light: "FCFAF5", dark: "2B2620")
+    static let controlActive     = Color.adaptive(light: "EAE2D3", dark: "342E27")
+    static let selected          = Color.adaptive(light: "EAE2D3", dark: "342E27")
+    static let badge             = Color.adaptive(light: "EAE2D3", dark: "2B2620")
     /// surface/badge-prompt and surface/badge-skill. Chrome, fixed across themes.
     static let badgePrompt       = chromeIce
     static let badgeSkill        = chromeMint
     // action/*
-    static let actionPrimary     = Color.adaptive(light: "94436D", dark: "C0789B")
+    static let actionPrimary     = Color.adaptive(light: "8A4F3A", dark: "D19A82")
     /// Primary button. Chrome ice: one per screen, and always outlined, because
-    /// ice alone is only 1.94 against the light page. The outline carries it.
+    /// ice alone is only 1.64 against the light page. The outline carries it.
     static let buttonPrimary     = chromeIce
     // text/*
-    static let textPrimary       = Color.adaptive(light: "231933", dark: "EAE6EE")
-    static let textSecondary     = Color.adaptive(light: "615971", dark: "A399B0")
-    static let textControl       = Color.adaptive(light: "231933", dark: "EAE6EE")
-    static let textAction        = Color.adaptive(light: "94436D", dark: "C0789B")
+    static let textPrimary       = Color.adaptive(light: "2E2924", dark: "EFE8DC")
+    static let textSecondary     = Color.adaptive(light: "6B6258", dark: "B5AA9A")
+    static let textControl       = Color.adaptive(light: "2E2924", dark: "EFE8DC")
+    /// Terracotta: 5.72 on the light page, 7.0 on the dark one.
+    static let textAction        = Color.adaptive(light: "8A4F3A", dark: "D19A82")
     /// Labels on a chrome fill. Chrome is light in both themes, so this stays
-    /// dark: 7.40 on ice, 9.19 on mint, 6.39 on rose.
-    static let textOnAction      = Color(hex: "231933")
-    static let textAccentCoral   = chromeCoral
-    static let textAccentTeal    = Color(hex: "64B3C0")
-    /// Figma color/ink: the text colour, so it has to follow the theme. Fixed
-    /// dark put the folder count at 1.04 on the dark badge.
-    static let textInk           = Color.adaptive(light: "231933", dark: "EAE6EE")
-    /// Disabled label. Deliberately under 4.5 (3.16 light, 3.13 dark): hitting
+    /// dark: 7.81 on ice, 8.08 on sage, 7.92 on peach.
+    static let textOnAction      = Color(hex: "2E2924")
+    /// Coral as text. Darker than chromeCoral so small labels pass:
+    /// 5.77 light, 6.58 dark.
+    static let textAccentCoral   = Color.adaptive(light: "97462F", dark: "E08A74")
+    /// Link and caret blue. Ice is too pale for text on paper, so links use a
+    /// deeper blue-grey: 5.03 light; dark uses ice itself at 9.31.
+    static let textAccentTeal    = Color.adaptive(light: "4F6B78", dark: "A9C3CF")
+    /// Figma color/ink: the text colour, so it has to follow the theme.
+    static let textInk           = Color.adaptive(light: "2E2924", dark: "EFE8DC")
+    /// Disabled label. Deliberately under 4.5 (2.95 light, 3.58 dark): hitting
     /// the body threshold would make a dead control look live.
-    static let textDisabled      = Color.adaptive(light: "87848E", dark: "65616D")
+    static let textDisabled      = Color.adaptive(light: "948C80", dark: "7A7166")
     // border/*
     /// The outline that every drawn object carries. Ink, so it reads against
-    /// any chrome fill: 14.35 on the page, 6.39 on rose, 7.40 on ice.
-    static let borderInk         = Color.adaptive(light: "231933", dark: "EAE6EE")
+    /// any chrome fill: 12.79 on the page, 7.92 on peach, 7.81 on ice.
+    static let borderInk         = Color.adaptive(light: "2E2924", dark: "EFE8DC")
     static let borderWindow      = borderInk
     static let borderHeader      = borderInk
-    static let borderDivider     = Color.adaptive(light: "7D778A", dark: "746E81")
-    static let borderDividerStrong = Color.adaptive(light: "231933", dark: "EAE6EE")
+    /// Hairline rules: 3.22 light, 4.54 dark.
+    static let borderDivider     = Color.adaptive(light: "8F8576", dark: "8C8273")
+    static let borderDividerStrong = Color.adaptive(light: "2E2924", dark: "EFE8DC")
     static let borderDefault     = borderInk
     static let borderAccentTeal  = borderInk
     static let borderAccentCoral = chromeCoral
     // annotation/recovery: the active tab outline and the tab baseline.
-    static let annotationRecovery = Color.adaptive(light: "94436D", dark: "C0789B")
+    static let annotationRecovery = Color.adaptive(light: "8A4F3A", dark: "D19A82")
     static let borderInput       = borderInk
     static let borderActionSecondary = borderInk
     // icon/*, status/*
-    static let iconDefault       = chromeIce
-    static let iconMuted         = Color.adaptive(light: "615971", dark: "A399B0")
+    /// Ink, not ice: ice icons were 1.64 on paper, under the 3:1 icon minimum.
+    /// Matches Figma icon/default.
+    static let iconDefault       = borderInk
+    static let iconMuted         = Color.adaptive(light: "6B6258", dark: "B5AA9A")
     static let windowClose       = chromeCoral
     static let windowMinimize    = chromeRose
     static let windowExpand      = chromeMint
