@@ -21,13 +21,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var panel: NSPanel?
     private var themeObserver: Any?
 
-    /// The Figma desktop frame size. Longer screens scroll inside it.
-    /// The Workstation frames are 500 x 1000. Clamped so the panel still fits
-    /// under the menu bar on a short display.
-    static var compactSize: NSSize {
-        let available = NSScreen.main?.visibleFrame.height ?? 1000
-        return NSSize(width: 500, height: min(1000, available - 24))
-    }
+    /// The original desktop frame size, restored on 2026-12-11 at Maria's ask
+    /// (the Workstation rebuild had grown it to 500 x up to 1000). Longer
+    /// screens scroll inside it.
+    static let compactSize = NSSize(width: 500, height: 600)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         QM.registerFonts()
