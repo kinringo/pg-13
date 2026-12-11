@@ -75,6 +75,10 @@ class GenerateViewModel: ObservableObject {
     @Published var copyFlash: Bool = false
     @Published var inlineAPIKey: String = ""
     @Published var showAPIKeyField: Bool = false
+    /// When the current generate started, for the elapsed counter on the
+    /// Generating panel.
+    @Published var generateStartedAt: Date? = nil
+    private var generateTask: Task<Void, Never>? = nil
 
     let tones = ["Professional","Casual","Concise","Detailed","Creative",
                  "Persuasive","Technical","Empathetic","Formal","Playful"]
@@ -100,19 +104,28 @@ class GenerateViewModel: ObservableObject {
             errorMessage = "Enter your Anthropic API key above, then tap SAVE."
             return
         }
-        errorMessage = ""; isGenerating = true
+        errorMessage = ""; isGenerating = true; generateStartedAt = Date()
         // Built here, on the main thread, so the Task never reads the
         // @Published fields while the UI may be writing them.
         let (system, message, maxTokens) = (buildSystemPrompt(), buildUserMessage(), maxTokensForRequest)
-        Task {
+        generateTask = Task {
             do {
                 let result = try await ClaudeService.shared.generate(
                     systemPrompt: system, userMessage: message, maxTokens: maxTokens)
+                guard !Task.isCancelled else { return }
                 await MainActor.run { self.generatedPrompt = result; self.version += 1; self.isGenerating = false }
             } catch {
+                // A cancel is the user's choice, not a failure: no error message.
+                guard !Task.isCancelled else { return }
                 await MainActor.run { self.handle(error); self.isGenerating = false }
             }
         }
+    }
+
+    /// Stops an in-flight generate and puts the form back, inputs intact.
+    func cancelGenerate() {
+        generateTask?.cancel(); generateTask = nil
+        isGenerating = false
     }
 
     func refine() {
