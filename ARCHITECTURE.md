@@ -69,24 +69,24 @@ The Supabase anon key is still hardcoded, which is correct: it is the publishabl
 
 ## Design tokens
 
-`enum QM` in `Shared/DesignSystem.swift` mirrors the Figma file "prompt-generator" (`dn6XnEybPsH7QQ71yZVxXe`), collection **PG-13 / Workstation**. Each Figma variable maps to one `QM` member: `color/cabinet` → `QM.screen`, `color/key` → `QM.field`, `color/ink` → `QM.textPrimary` and `QM.borderInk`, and so on.
+`enum QM` in `Shared/DesignSystem.swift` mirrors the Figma file "prompt-generator" (`dn6XnEybPsH7QQ71yZVxXe`), collection **PG-13 / Soft paper** (renamed from PG-13 / Workstation on 2026-12-11). Each Figma variable maps to one `QM` member: `color/cabinet` → `QM.screen`, `color/key` → `QM.field`, `color/ink` → `QM.textPrimary` and `QM.borderInk`, and so on.
 
-Light values are the Figma Light mode. Dark values are derived at the same hues (300-310 structural, chroma capped at 0.12) and verified to WCAG AA; Figma now carries a Dark mode with the same values. The palette is muted vaporwave: lilac page `#F1ECF5`, plum ink `#231933`, and four **chrome** roles that do not change between themes, each with one job:
+Light and Dark values match the Figma modes and are verified to WCAG AA. The palette is Soft paper: warm paper page `#F6F1E7`, warm graphite ink `#2E2924`, terracotta for text actions `#8A4F3A`, and four **chrome** roles that do not change between themes, each with one job:
 
 | token | value | job |
 |---|---|---|
-| `chromeRose` | `#D48AAD` | where you are: title bar, current tab |
-| `chromeIce` | `#71B7C8` | the action: one primary button per screen |
-| `chromeMint` | `#91CCBB` | progress: loading |
-| `chromeCoral` | `#C06A64` | close and destructive |
+| `chromeRose` | `#E3B7A0` | where you are: title bar, current tab (peach clay) |
+| `chromeIce` | `#A9C3CF` | the action: one primary button per screen (faded blue) |
+| `chromeMint` | `#B5C99A` | progress: loading (sage) |
+| `chromeCoral` | `#B8644F` | close and destructive (brick) |
 
-Chrome is light in both themes, so labels on it use `QM.textOnAction`, which stays dark and must not follow `textPrimary`.
+Chrome is light in both themes, so labels on it use `QM.textOnAction`, which stays dark and must not follow `textPrimary`. Chrome is too pale for text or icons on paper, so `textAccentTeal` and `textAccentCoral` are deeper text versions, and `iconDefault` is ink.
 
 - **Spacing / radius / stroke:** `QM.Space` (2, 4, 8, 10, 12, 16, 20), `QM.Radius` (sm 6, md 6, window 8, tab 6), `QM.stroke` 2 and `QM.hairline` 1. Every drawn object carries a 2pt ink outline; the outline does the separating, which is what lets the fills stay muted. Rules and dividers use `hairline` so they separate without enclosing.
 - **Type:** the Figma text styles, as `Font.custom(..., relativeTo:)` so they scale with Dynamic Type: `labelSection` (also the active tab), `navTab`, `bodyPrompt`, `labelControl` (also the inactive tabs), `bodyReference`. Headings use Manrope: `headingDisplay` (the page heading band), `headingReference`, `headingScreen`, `headingTitle`, and `folderName` for folder and saved-item names. Manrope ships as one variable font, so its weight is set with `.weight()` rather than by picking a named file. Fonts are bundled and registered at launch by `QM.registerFonts()`.
 - **Legacy names** (`bgBase`, `accentCyan`, `textMuted`, ...) alias the new tokens so older views (Docs, Markdown preview) pick up the new palette. New code uses the Figma names.
 
-The Quiet Machinery look (zero radius, system mono, `#0D0D0D`/magenta) is retired, as is the cream/plum palette that replaced it. Screens follow the Figma file, Workstation direction.
+The Quiet Machinery look (zero radius, system mono, `#0D0D0D`/magenta) is retired, as are the cream/plum and Workstation (lilac/plum) palettes. Screens follow the Figma file: Workstation layout, Soft paper colour.
 
 ## Key UI components
 
