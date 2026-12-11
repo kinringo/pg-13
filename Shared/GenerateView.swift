@@ -241,6 +241,69 @@ struct LivePreview: View {
     }
 }
 
+// MARK: - Input summary (Workbench)
+
+/// The inputs a prompt was made from, each with its colour key. Used on the
+/// Generating panel and in an expanded Saved row.
+struct InputSummary: View {
+    typealias Row = (part: PromptPart, label: String, value: String)
+    let rows: [Row]
+
+    /// Only the fields that have something in them.
+    static func rows(role: String?, goal: String?, extras: String?,
+                     tone: String?, output: String?) -> [Row] {
+        let all: [Row] = [(.role, "Role", role ?? ""), (.goal, "Goal", goal ?? ""),
+                          (.extras, "Extras", extras ?? ""), (.tone, "Tone", tone ?? ""),
+                          (.output, "Output", output ?? "")]
+        return all.compactMap { row in
+            let value = row.value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : (row.part, row.label, value)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s5) {
+            ForEach(rows, id: \.label) { row in
+                HStack(alignment: .firstTextBaseline, spacing: QM.Space.s10) {
+                    HStack(spacing: QM.Space.s7) {
+                        ColorKey(color: row.part.color)
+                        Text(row.label).font(QM.bodyPrompt).foregroundColor(QM.textSecondary)
+                    }
+                    .frame(width: 88, alignment: .leading)
+                    Text(row.value).font(QM.bodyPrompt).foregroundColor(QM.textPrimary)
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(QM.Space.s12)
+        .qmBox(fill: QM.field, stroke: QM.borderInk, radius: QM.Radius.window)
+    }
+}
+
+/// The versions a saved prompt kept, oldest first; the newest is peach.
+struct VersionTrail: View {
+    let versions: [SavedVersion]
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: QM.Space.s8) {
+            Text("Trail").font(QM.labelControl).foregroundColor(QM.textSecondary)
+            FlowLayout(spacing: QM.Space.s5) {
+                ForEach(versions, id: \.v) { v in
+                    Text("V\(v.v) \(v.request ?? "First draft")")
+                        .font(QM.labelControl).foregroundColor(QM.textOnAction).lineLimit(1)
+                        .padding(.horizontal, QM.Space.s5).padding(.vertical, QM.Space.s2)
+                        .background(Rectangle().fill(v.v == versions.last?.v ? QM.chromeRose : QM.screen))
+                        .overlay(Rectangle().stroke(QM.borderInk, lineWidth: 1.5))
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(versions.count) versions kept")
+    }
+}
+
 // MARK: - Generating panel (Workbench)
 
 /// Shown in place of the form while a generate is in flight. Honest progress:
@@ -248,36 +311,16 @@ struct LivePreview: View {
 struct GeneratingPanel: View {
     @ObservedObject var vm: GenerateViewModel
 
-    private var inputs: [(PromptPart, String, String)] {
-        let all: [(PromptPart, String, String)] = [
-            (.role, "Role", vm.role), (.goal, "Goal", vm.goal), (.extras, "Extras", vm.extraInfo),
-            (.tone, "Tone", vm.selectedTone), (.output, "Output", vm.selectedOutputType)]
-        return all.compactMap { part, label, raw in
-            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            return value.isEmpty ? nil : (part, label, value)
-        }
+    private var inputs: [InputSummary.Row] {
+        InputSummary.rows(role: vm.role, goal: vm.goal, extras: vm.extraInfo,
+                          tone: vm.selectedTone, output: vm.selectedOutputType)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: QM.Space.s16) {
             VStack(alignment: .leading, spacing: QM.Space.s5) {
                 Text("Sent to Claude").font(QM.headingTitle).foregroundColor(QM.textPrimary)
-                VStack(alignment: .leading, spacing: QM.Space.s5) {
-                    ForEach(inputs, id: \.1) { part, label, value in
-                        HStack(alignment: .firstTextBaseline, spacing: QM.Space.s10) {
-                            HStack(spacing: QM.Space.s7) {
-                                ColorKey(color: part.color)
-                                Text(label).font(QM.bodyPrompt).foregroundColor(QM.textSecondary)
-                            }
-                            .frame(width: 88, alignment: .leading)
-                            Text(value).font(QM.bodyPrompt).foregroundColor(QM.textPrimary)
-                                .lineLimit(3)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
-                .padding(QM.Space.s12)
-                .qmBox(fill: QM.field, stroke: QM.borderInk, radius: QM.Radius.window)
+                InputSummary(rows: inputs)
             }
 
             VStack(alignment: .leading, spacing: QM.Space.s8) {
