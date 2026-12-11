@@ -29,6 +29,9 @@ import AppKit
 struct QMTextField: NSViewRepresentable {
     let placeholder: String
     @Binding var text: String
+    var fontSize: CGFloat = 14
+    /// Called on Return. Without it, Return does nothing, as before.
+    var onSubmit: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -40,7 +43,7 @@ struct QMTextField: NSViewRepresentable {
         f.isBezeled = false
         f.drawsBackground = false
         f.focusRingType = .none
-        f.font = (NSFont(name: "JetBrainsMono-Regular", size: 14) ?? NSFont.monospacedSystemFont(ofSize: 14, weight: .regular))
+        f.font = (NSFont(name: "JetBrainsMono-Regular", size: fontSize) ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
         f.textColor = .labelColor          // adaptive: dark in light mode, light in dark
         f.maximumNumberOfLines = 1
         f.cell?.wraps = false
@@ -52,6 +55,7 @@ struct QMTextField: NSViewRepresentable {
     func updateNSView(_ v: NSTextField, context: Context) {
         if v.stringValue != text { v.stringValue = text }
         v.placeholderString = placeholder
+        context.coordinator.parent = self
     }
 
     class Coordinator: NSObject, NSTextFieldDelegate {
@@ -60,6 +64,11 @@ struct QMTextField: NSViewRepresentable {
         func controlTextDidChange(_ obj: Notification) {
             guard let f = obj.object as? NSTextField else { return }
             parent.text = f.stringValue
+        }
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard selector == #selector(NSResponder.insertNewline(_:)), let submit = parent.onSubmit else { return false }
+            submit()
+            return true
         }
     }
 }
@@ -71,10 +80,14 @@ private class _QMTextView: NSTextView {
         window?.makeFirstResponder(self)
         super.mouseDown(with: event)
     }
+    // Tab moves to the next field instead of typing a tab character.
+    override func insertTab(_ sender: Any?) { window?.selectNextKeyView(nil) }
+    override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(nil) }
 }
 
 struct QMTextArea: NSViewRepresentable {
     @Binding var text: String
+    var fontSize: CGFloat = 14
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -90,7 +103,7 @@ struct QMTextArea: NSViewRepresentable {
         tv.isSelectable = true
         tv.isRichText = false
         tv.allowsUndo = true
-        tv.font = (NSFont(name: "JetBrainsMono-Regular", size: 14) ?? NSFont.monospacedSystemFont(ofSize: 14, weight: .regular))
+        tv.font = (NSFont(name: "JetBrainsMono-Regular", size: fontSize) ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
         tv.textColor = .labelColor             // adaptive
         tv.insertionPointColor = NSColor(QM.accentCyan)
         tv.backgroundColor = .clear
