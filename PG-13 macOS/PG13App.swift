@@ -21,12 +21,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var panel: NSPanel?
     private var themeObserver: Any?
 
-    /// The Figma desktop frame size. Longer screens scroll inside it.
-    /// The Workstation frames are 500 x 1000. Clamped so the panel still fits
-    /// under the menu bar on a short display.
+    /// The Figma Workbench frames are 500 x 760 (11 · Workbench Flow), set to
+    /// match at Maria's ask on 2026-12-11. Clamped so the panel still fits
+    /// under the menu bar on a short display; longer screens scroll inside it.
     static var compactSize: NSSize {
-        let available = NSScreen.main?.visibleFrame.height ?? 1000
-        return NSSize(width: 500, height: min(1000, available - 24))
+        let available = NSScreen.main?.visibleFrame.height ?? 760
+        return NSSize(width: 500, height: min(760, available - 24))
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

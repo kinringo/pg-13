@@ -103,7 +103,7 @@ The Quiet Machinery look (zero radius, system mono, `#0D0D0D`/magenta) is retire
 
 - Red: hides the panel. `windowShouldClose` returns false, then `orderOut`. Back to the menu bar.
 - Yellow: default NSPanel miniaturize.
-- Green: `zoomPanel()` toggles compact (`AppDelegate.compactSize`) and 560x`min(screen height - 32, 880)` expanded. Compact is now 500 x `min(1000, visible screen height - 24)`, matching the Workstation frames. The content runs under the title bar, so the frame is set directly, not the content rect, and `NSHostingView.sizingOptions` is cleared so the intrinsic height of the heading band and footer cannot resize the panel.
+- Green: `zoomPanel()` toggles compact (`AppDelegate.compactSize`) and 560x`min(screen height - 32, 880)` expanded. Compact is 500 x `min(760, visible screen height - 24)`, matching the Figma Workbench frames. The content runs under the title bar, so the frame is set directly, not the content rect, and `NSHostingView.sizingOptions` is cleared so the intrinsic height of the heading band and footer cannot resize the panel.
 
 ## Deployment
 
