@@ -12,10 +12,12 @@ struct GenerateView: View {
     @StateObject private var exporter = MarkdownExporter()
     @State private var showFolderInput = false
     @State private var folderName = ""
-    /// The field edited last. Its words light up in the live preview.
-    @State private var lastEdited: PromptPart? = nil
     /// Workbench 04: the Save form replaces the screen while it is open.
     @State private var showSaveForm = false
+    /// Once there is a result the form folds to one line so the result leads.
+    @State private var showInputs = false
+    /// Version chips: show the selected version's lines against the one before.
+    @State private var showChanges = false
 
     var body: some View {
         ScreenScroll(scrollTarget: vm.hasResult ? vm.version : 0, spacing: QM.Space.s20) {
@@ -32,19 +34,22 @@ struct GenerateView: View {
             // says what is happening. The result appears below when it lands.
             if vm.isGenerating {
                 GeneratingPanel(vm: vm)
+            } else if vm.hasResult && !showInputs {
+                InputsBar(goal: vm.goal,
+                          details: [vm.role, vm.selectedTone, vm.selectedOutputType],
+                          onEdit: { showInputs = true })
             } else {
                 // Prompt Form: Form/Field/Generator x3
                 VStack(alignment: .leading, spacing: QM.Space.s10) {
                     GeneratorField(label: "Role or background",
                                    placeholder: "You are a designer, a cyborg, CEO, joker...",
-                                   text: $vm.role, key: PromptPart.role.color)
+                                   text: $vm.role)
                     GeneratorField(label: "Goal / request",
                                    placeholder: "Describe your goal here...",
-                                   text: $vm.goal, multiline: true, minHeight: 72,
-                                   key: PromptPart.goal.color)
+                                   text: $vm.goal, multiline: true, minHeight: 72)
                     GeneratorField(label: "Extras & adjustments",
                                    placeholder: "Add your odds and ends...",
-                                   text: $vm.extraInfo, key: PromptPart.extras.color)
+                                   text: $vm.extraInfo)
                 }
                 .padding(.horizontal, QM.Space.s16)
                 .padding(.vertical, QM.Space.s8)
@@ -56,33 +61,18 @@ struct GenerateView: View {
                 // narrow for "Output style" to fit beside "Tone".
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: QM.Space.s12) {
-                        DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone,
-                                        key: PromptPart.tone.color)
+                        DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone)
                         DropdownControl(title: "Output style", options: vm.outputTypes,
-                                        selection: $vm.selectedOutputType, key: PromptPart.output.color)
+                                        selection: $vm.selectedOutputType)
                     }
                     VStack(spacing: QM.Space.s12) {
-                        DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone,
-                                        key: PromptPart.tone.color)
+                        DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone)
                         DropdownControl(title: "Output style", options: vm.outputTypes,
-                                        selection: $vm.selectedOutputType, key: PromptPart.output.color)
+                                        selection: $vm.selectedOutputType)
                     }
                 }
                 .padding(.horizontal, QM.Space.s16)
                 .padding(.vertical, QM.Space.s8)
-
-                // Workbench live preview: the shape of the prompt as you fill it in.
-                LivePreview(segments: PromptSkeleton.segments(role: vm.role, goal: vm.goal,
-                                                              extras: vm.extraInfo,
-                                                              tone: vm.selectedTone,
-                                                              output: vm.selectedOutputType),
-                            lit: lastEdited)
-                    .padding(.horizontal, QM.Space.s16)
-                    .onChange(of: vm.role) { _ in lastEdited = .role }
-                    .onChange(of: vm.goal) { _ in lastEdited = .goal }
-                    .onChange(of: vm.extraInfo) { _ in lastEdited = .extras }
-                    .onChange(of: vm.selectedTone) { _ in lastEdited = .tone }
-                    .onChange(of: vm.selectedOutputType) { _ in lastEdited = .output }
 
                 SectionDivider()
 
@@ -92,7 +82,10 @@ struct GenerateView: View {
                           isEnabled: !vm.goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                           hint: "Add a goal to get started.",
                           onPrimary: { vm.generate() },
-                          onClear: { vm.clear(); showFolderInput = false; lastEdited = nil })
+                          onClear: { vm.clear(); showFolderInput = false })
+                if vm.hasResult {
+                    TextLink(label: "Hide inputs") { showInputs = false }
+                }
             }
 
             let problem = vm.errorMessage.isEmpty ? exporter.errorMessage : vm.errorMessage
@@ -101,15 +94,17 @@ struct GenerateView: View {
             // Generated Prompt
             if vm.hasResult {
                 Rectangle().fill(QM.borderDivider).frame(height: QM.hairline)
-                // Workbench 03: once there is more than one version, the compare
-                // view stands in for the plain result text (Edit still shows it).
-                let comparing = vm.versions.count > 1 && !vm.isEditing
-                if comparing {
-                    VersionCompare(versions: vm.resolvedVersions, selected: $vm.selectedVersion,
-                                   onUse: { vm.useVersion($0) })
+                // Workbench 03: version chips sit above the result. The result
+                // stays readable; an older version or its changes show on request.
+                let versions = vm.resolvedVersions
+                let hasVersions = versions.count > 1 && !vm.isEditing
+                if hasVersions {
+                    VersionCompare(versions: versions, selected: $vm.selectedVersion,
+                                   showChanges: $showChanges, onUse: { vm.useVersion($0) })
                 }
                 ResultSection(
-                    showsText: !comparing,
+                    showsText: !(hasVersions && VersionCompare.showsText(
+                        versions: versions, selected: vm.selectedVersion, showChanges: showChanges)),
                     onOpenSave: { vm.errorMessage = ""; showSaveForm = true },
                     title: "Generated Result",
                     text: $vm.generatedPrompt,
@@ -133,6 +128,8 @@ struct GenerateView: View {
             }
           }
         }
+        // A finished generate folds the form so the new result leads.
+        .onChange(of: vm.isGenerating) { working in if !working { showInputs = false } }
 #if os(iOS)
         .sheet(isPresented: $exporter.isPresentingShare) {
             if let url = exporter.shareURL { ShareSheet(items: [url]) }
@@ -150,114 +147,53 @@ struct GenerateView: View {
     }
 }
 
-// MARK: - Live preview (Workbench)
+// MARK: - Inputs bar (Workbench)
 
-/// The inputs the preview colours. Each keeps one colour from its label key to
-/// its underline, so you can see which field wrote which words.
-enum PromptPart: Hashable {
-    case role, goal, extras, tone, output
+/// The form folded to one line after Create: the goal, then the other inputs.
+private struct InputsBar: View {
+    let goal: String
+    let details: [String]
+    let onEdit: () -> Void
 
-    var color: Color {
-        switch self {
-        case .role:          return QM.chromeRose
-        case .goal:          return QM.chromeIce
-        case .extras:        return QM.chromeMint
-        case .tone, .output: return QM.actionPrimary
-        }
+    private var detailLine: String {
+        details.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
-}
-
-/// A local skeleton of the prompt, built from the fields with no API call. It
-/// shows the shape of the request; Claude writes the real prompt on Create.
-enum PromptSkeleton {
-    typealias Segment = (text: String, part: PromptPart?)
-
-    /// Connecting text has a nil part. Empty required fields show a bracketed
-    /// placeholder so the shape is visible before anything is typed.
-    static func segments(role: String, goal: String, extras: String,
-                         tone: String, output: String) -> [Segment] {
-        func clean(_ s: String) -> String {
-            var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-            while t.hasSuffix(".") { t.removeLast() }  // the template adds its own full stop
-            return t
-        }
-        func value(_ s: String, _ placeholder: String) -> String {
-            let t = clean(s)
-            return t.isEmpty ? placeholder : t
-        }
-        var out: [Segment] = [
-            ("You are ", nil), (value(role, "[role]"), .role),
-            (". Your task: ", nil), (value(goal, "[goal]"), .goal), (".", nil)
-        ]
-        let e = clean(extras)
-        if !e.isEmpty { out += [(" Keep in mind: ", nil), (e, .extras), (".", nil)] }
-        out += [(" Tone: ", nil), (value(tone, "[tone]").lowercased(), .tone),
-                (". Output: ", nil), (value(output, "[output style]").lowercased(), .output),
-                (".", nil)]
-        return out
-    }
-
-    static func wordCount(_ segments: [Segment]) -> Int {
-        segments.map(\.text).joined().split(whereSeparator: \.isWhitespace).count
-    }
-}
-
-struct LivePreview: View {
-    let segments: [PromptSkeleton.Segment]
-    let lit: PromptPart?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: QM.Space.s5) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Live preview").font(QM.headingTitle).foregroundColor(QM.textPrimary)
-                Spacer()
-                Text("SKELETON · \(PromptSkeleton.wordCount(segments)) WORDS")
-                    .font(QM.labelControl).foregroundColor(QM.textSecondary)
+        HStack(alignment: .center, spacing: QM.Space.s10) {
+            VStack(alignment: .leading, spacing: QM.Space.s2) {
+                Text(goal).font(QM.bodyPrompt).foregroundColor(QM.textPrimary).lineLimit(1)
+                if !detailLine.isEmpty {
+                    Text(detailLine).font(QM.labelControl).foregroundColor(QM.textSecondary).lineLimit(1)
+                }
             }
-            Text(attributed)
-                .font(QM.bodyPrompt)
-                .foregroundColor(QM.textPrimary)
-                .lineSpacing(QM.Space.s5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(QM.Space.s12)
-                .qmBox(fill: QM.field, stroke: QM.borderInk, radius: QM.Radius.window)
-                .accessibilityLabel(segments.map(\.text).joined())
-            Text("Each underline matches its field. The part you edited last is highlighted.")
-                .font(QM.labelControl).foregroundColor(QM.textSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            SmallButton(label: "Edit inputs", style: .label, action: onEdit)
         }
-    }
-
-    private var attributed: AttributedString {
-        var all = AttributedString()
-        for s in segments {
-            var piece = AttributedString(s.text)
-            if let p = s.part {
-                piece.swiftUI.underlineStyle = Text.LineStyle(pattern: .solid, color: p.color)
-                if p == lit { piece.swiftUI.backgroundColor = QM.chromeRose.opacity(0.45) }
-            }
-            all += piece
-        }
-        return all
+        .padding(QM.Space.s10)
+        .qmBox(fill: QM.field, stroke: QM.borderInk, radius: QM.Radius.window)
+        .padding(.horizontal, QM.Space.s16)
     }
 }
 
 // MARK: - Input summary (Workbench)
 
-/// The inputs a prompt was made from, each with its colour key. Used on the
-/// Generating panel and in an expanded Saved row.
+/// The inputs a prompt was made from. Used on the Generating panel and in an
+/// expanded Saved row.
 struct InputSummary: View {
-    typealias Row = (part: PromptPart, label: String, value: String)
+    typealias Row = (label: String, value: String)
     let rows: [Row]
 
     /// Only the fields that have something in them.
     static func rows(role: String?, goal: String?, extras: String?,
                      tone: String?, output: String?) -> [Row] {
-        let all: [Row] = [(.role, "Role", role ?? ""), (.goal, "Goal", goal ?? ""),
-                          (.extras, "Extras", extras ?? ""), (.tone, "Tone", tone ?? ""),
-                          (.output, "Output", output ?? "")]
+        let all: [Row] = [("Role", role ?? ""), ("Goal", goal ?? ""), ("Extras", extras ?? ""),
+                          ("Tone", tone ?? ""), ("Output", output ?? "")]
         return all.compactMap { row in
             let value = row.value.trimmingCharacters(in: .whitespacesAndNewlines)
-            return value.isEmpty ? nil : (row.part, row.label, value)
+            return value.isEmpty ? nil : (row.label, value)
         }
     }
 
@@ -265,11 +201,8 @@ struct InputSummary: View {
         VStack(alignment: .leading, spacing: QM.Space.s5) {
             ForEach(rows, id: \.label) { row in
                 HStack(alignment: .firstTextBaseline, spacing: QM.Space.s10) {
-                    HStack(spacing: QM.Space.s7) {
-                        ColorKey(color: row.part.color)
-                        Text(row.label).font(QM.bodyPrompt).foregroundColor(QM.textSecondary)
-                    }
-                    .frame(width: 88, alignment: .leading)
+                    Text(row.label).font(QM.bodyPrompt).foregroundColor(QM.textSecondary)
+                        .frame(width: 88, alignment: .leading)
                     Text(row.value).font(QM.bodyPrompt).foregroundColor(QM.textPrimary)
                         .lineLimit(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -404,14 +337,27 @@ enum LineDiff {
     }
 }
 
-/// Version buttons, the request that made the selected version, and its lines
-/// marked against the version before it.
+/// A row of version chips above the result. The newest version is the normal
+/// result below; picking an older one shows it read-only with "Use Vn".
+/// "Show changes" swaps in its lines marked against the version before.
 struct VersionCompare: View {
     let versions: [PromptVersion]
     @Binding var selected: Int
+    @Binding var showChanges: Bool
     let onUse: (Int) -> Void
 
     private var current: PromptVersion? { versions.first { $0.id == selected } ?? versions.last }
+    private var isLatest: Bool { current?.id == versions.last?.id }
+
+    /// True when this view shows the selected version's text itself, so the
+    /// plain result above the refine field should hide.
+    static func showsText(versions: [PromptVersion], selected: Int, showChanges: Bool) -> Bool {
+        guard versions.count > 1 else { return false }
+        // Same fallback as `current`: an unknown id means the newest.
+        let shown = versions.first { $0.id == selected } ?? versions.last
+        return showChanges || shown?.id != versions.last?.id
+    }
+
     private var lines: [LineDiff.Line] {
         guard let cur = current else { return [] }
         guard let idx = versions.firstIndex(of: cur), idx > 0 else {
@@ -421,68 +367,76 @@ struct VersionCompare: View {
     }
 
     var body: some View {
-        let diff = lines
-        let added = diff.filter { $0.kind == .added }.count
-        let removed = diff.filter { $0.kind == .removed }.count
         VStack(alignment: .leading, spacing: QM.Space.s8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Versions").font(QM.headingTitle).foregroundColor(QM.textPrimary)
-                Spacer()
-                Text("+\(added) −\(removed)").font(QM.labelControl).foregroundColor(QM.textPrimary)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: QM.Space.s8) {
-                    ForEach(versions) { v in
-                        let on = v.id == current?.id
-                        Button { selected = v.id } label: {
-                            VStack(alignment: .leading, spacing: QM.Space.s2) {
-                                Text("V\(v.id)").font(QM.labelSection)
-                                Text(v.request ?? "First draft").font(QM.labelControl).lineLimit(1)
-                            }
-                            .foregroundColor(QM.textOnAction)
-                            .padding(.horizontal, QM.Space.s10)
-                            .frame(minWidth: 96, maxWidth: 160, minHeight: 44, alignment: .leading)
-                            .qmBox(fill: on ? QM.chromeRose : QM.control, stroke: QM.borderInk,
-                                   radius: QM.Radius.sm)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(on ? .isSelected : [])
+            HStack(spacing: QM.Space.s8) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: QM.Space.s5) {
+                        ForEach(versions) { v in chip(v) }
                     }
                 }
+                SmallButton(label: showChanges ? "Hide changes" : "Show changes") {
+                    showChanges.toggle()
+                }
             }
-            if let cur = current {
+            if let cur = current, showChanges || !isLatest {
                 Text(cur.request.map { "You asked: \u{201C}\($0)\u{201D}" } ?? "Generated from your inputs")
                     .font(QM.bodyPrompt).foregroundColor(QM.textSecondary)
-            }
-            VStack(alignment: .leading, spacing: QM.Space.s2) {
-                ForEach(Array(diff.enumerated()), id: \.offset) { _, line in
-                    HStack(alignment: .firstTextBaseline, spacing: QM.Space.s8) {
-                        Text(line.kind == .added ? "+" : line.kind == .removed ? "\u{2212}" : " ")
-                            .font(QM.labelSection).frame(width: 10)
-                            .accessibilityLabel(line.kind == .added ? "added" : line.kind == .removed ? "removed" : "")
-                        Text(line.text.isEmpty ? " " : line.text)
-                            .font(QM.bodyPrompt)
-                            .strikethrough(line.kind == .removed)
-                            .foregroundColor(line.kind == .removed ? QM.textSecondary : QM.textPrimary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                if showChanges { diffBox } else { PromptBox(text: cur.text) }
+                HStack {
+                    if showChanges { legend }
+                    Spacer()
+                    if !isLatest {
+                        SmallButton(label: "Use V\(cur.id)", style: .label) { onUse(cur.id) }
                     }
-                    .padding(.horizontal, QM.Space.s5)
-                    .padding(.vertical, QM.Space.s2)
-                    .background(line.kind == .added ? QM.chromeMint.opacity(0.6) : Color.clear)
-                }
-            }
-            .padding(QM.Space.s10)
-            .qmBox(fill: QM.control, stroke: QM.borderInk, radius: QM.Radius.window)
-            HStack {
-                Text("Green lines were added in this version. Struck lines were removed.")
-                    .font(QM.labelControl).foregroundColor(QM.textSecondary)
-                Spacer()
-                if let cur = current, cur.id != versions.last?.id {
-                    SmallButton(label: "Use V\(cur.id)", style: .label) { onUse(cur.id) }
                 }
             }
         }
         .padding(.horizontal, QM.Space.s16)
+    }
+
+    private func chip(_ v: PromptVersion) -> some View {
+        let on = v.id == current?.id
+        return Button { selected = v.id } label: {
+            Text("V\(v.id)")
+                .font(QM.labelSection).foregroundColor(QM.textOnAction)
+                .padding(.horizontal, QM.Space.s8)
+                .frame(minHeight: 24)
+                .qmBox(fill: on ? QM.chromeRose : QM.control, stroke: QM.borderInk, radius: QM.Radius.sm)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(v.request ?? "First draft")
+        .accessibilityLabel("Version \(v.id), \(v.request ?? "first draft")")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var diffBox: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s2) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: QM.Space.s8) {
+                    Text(line.kind == .added ? "+" : line.kind == .removed ? "\u{2212}" : " ")
+                        .font(QM.labelSection).frame(width: 10)
+                        .accessibilityLabel(line.kind == .added ? "added" : line.kind == .removed ? "removed" : "")
+                    Text(line.text.isEmpty ? " " : line.text)
+                        .font(QM.bodyPrompt)
+                        .strikethrough(line.kind == .removed)
+                        .foregroundColor(line.kind == .removed ? QM.textSecondary : QM.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, QM.Space.s5)
+                .padding(.vertical, QM.Space.s2)
+                .background(line.kind == .added ? QM.chromeMint.opacity(0.6) : Color.clear)
+            }
+        }
+        .padding(QM.Space.s10)
+        .qmBox(fill: QM.control, stroke: QM.borderInk, radius: QM.Radius.window)
+    }
+
+    private var legend: some View {
+        let added = lines.filter { $0.kind == .added }.count
+        let removed = lines.filter { $0.kind == .removed }.count
+        return Text("+\(added) added, \u{2212}\(removed) removed")
+            .font(QM.labelControl).foregroundColor(QM.textSecondary)
     }
 }
 
@@ -864,23 +818,17 @@ struct ResultSection: View {
             InlineInput(placeholder: "Add constraints...", text: $refineInput,
                         actionLabel: "Refine", isLoading: isRefining, action: onRefine)
 
+            // Two actions up front; the rest live in the ⋯ menu.
             HStack(spacing: QM.Space.s8) {
-                SmallButton(label: "Export MD", action: onExportMD)
-                ResultToolbar(items: [
-                    (.copy, copyFlash ? "Copied" : "Copy", copyFlash, onCopy),
-                ] + (onOpenSave == nil ? [
-                    (.folder, "Save to a folder", showFolderInput, { showFolderInput.toggle() }),
-                ] : []) + [
-                    (.share, "Share", shareFlash, {
-#if os(iOS)
-                        showShareSheet = true
-#endif
-                        onShare()
-                    }),
-                    (.save, onOpenSave == nil ? "Save to General" : "Save", false, { (onOpenSave ?? { onSave(nil) })() }),
-                    (.edit, isEditing ? "Done editing" : "Edit", isEditing, { isEditing.toggle() }),
-                    (.delete, "Clear result", false, onDiscard),
-                ])
+                Spacer(minLength: 0)
+                if isEditing {
+                    SmallButton(label: "Done editing") { isEditing = false }
+                }
+                SmallButton(label: copyFlash ? "Copied" : shareFlash ? "Copied with inputs" : "Copy",
+                            style: .label, action: onCopy)
+                SmallButton(label: onOpenSave == nil ? "Save to General" : "Save",
+                            action: onOpenSave ?? { onSave(nil) })
+                moreMenu
             }
 
             if showFolderInput {
@@ -901,6 +849,37 @@ struct ResultSection: View {
             ShareSheet(text: shareText)
         }
 #endif
+    }
+
+    private var moreMenu: some View {
+        Menu {
+#if os(iOS)
+            Button("Share") { showShareSheet = true; onShare() }
+#else
+            // macOS has no share sheet here: this copies the prompt with its inputs.
+            Button("Copy with inputs", action: onShare)
+#endif
+            Button("Export markdown", action: onExportMD)
+            if onOpenSave == nil {
+                Button("Save to a folder") { showFolderInput.toggle() }
+            }
+            Button(isEditing ? "Done editing" : "Edit text") { isEditing.toggle() }
+            Divider()
+            Button("Clear result", role: .destructive, action: onDiscard)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .regular))
+                .foregroundColor(QM.iconDefault)
+        }
+#if os(macOS)
+        .menuStyle(.borderlessButton)
+#endif
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 32, height: 22)
+        .qmBox(fill: QM.control, stroke: QM.borderAccentCoral, radius: QM.Radius.sm)
+        .help("More actions")
+        .accessibilityLabel("More actions")
     }
 
     private var header: some View {

@@ -177,18 +177,6 @@ private struct TabShape: InsettableShape {
 
 // MARK: - Colour key
 
-/// The small square beside a field label that ties the field to its underline
-/// in the live preview. Square, outlined in ink, so it reads without the hue.
-struct ColorKey: View {
-    let color: Color
-    var body: some View {
-        Rectangle().fill(color)
-            .frame(width: 10, height: 10)
-            .overlay(Rectangle().stroke(QM.borderInk, lineWidth: 1.5))
-            .accessibilityHidden(true)
-    }
-}
-
 // MARK: - Form/Field/Generator
 
 struct GeneratorField: View {
@@ -197,16 +185,10 @@ struct GeneratorField: View {
     @Binding var text: String
     var multiline: Bool = false
     var minHeight: CGFloat? = nil
-    /// Workbench colour key: the same colour underlines this field's words in
-    /// the live preview.
-    var key: Color? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: QM.Space.s4) {
-            HStack(spacing: QM.Space.s7) {
-                if let key { ColorKey(color: key) }
-                FieldLabel(text: label)
-            }
+            FieldLabel(text: label)
             FieldInput(placeholder: placeholder, text: $text, multiline: multiline,
                        minHeight: minHeight)
         }
@@ -661,8 +643,6 @@ struct DropdownControl: View {
     let title: String
     let options: [String]
     @Binding var selection: String
-    /// Workbench colour key, as on GeneratorField.
-    var key: Color? = nil
     @State private var isOpen = false
     @State private var hoveredOption: String? = nil
     @State private var headerHovered = false
@@ -671,7 +651,6 @@ struct DropdownControl: View {
         VStack(spacing: 0) {
             Button(action: { withAnimation(.easeOut(duration: 0.15)) { isOpen.toggle() } }) {
                 HStack(spacing: QM.Space.s7) {
-                    if let key { ColorKey(color: key) }
                     Text("\(title.uppercased()): \(selection.uppercased())")
                         .font(QM.navTab)
                         .foregroundColor(QM.textControl)
