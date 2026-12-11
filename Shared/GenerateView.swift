@@ -12,6 +12,8 @@ struct GenerateView: View {
     @StateObject private var exporter = MarkdownExporter()
     @State private var showFolderInput = false
     @State private var folderName = ""
+    /// The field edited last. Its words light up in the live preview.
+    @State private var lastEdited: PromptPart? = nil
 
     var body: some View {
         ScreenScroll(scrollTarget: vm.hasResult ? vm.version : 0, spacing: QM.Space.s20) {
@@ -25,13 +27,14 @@ struct GenerateView: View {
             VStack(alignment: .leading, spacing: QM.Space.s10) {
                 GeneratorField(label: "Role or background",
                                placeholder: "You are a designer, a cyborg, CEO, joker...",
-                               text: $vm.role)
+                               text: $vm.role, key: PromptPart.role.color)
                 GeneratorField(label: "Goal / request",
                                placeholder: "Describe your goal here...",
-                               text: $vm.goal, multiline: true, minHeight: 72)
+                               text: $vm.goal, multiline: true, minHeight: 72,
+                               key: PromptPart.goal.color)
                 GeneratorField(label: "Extras & adjustments",
                                placeholder: "Add your odds and ends...",
-                               text: $vm.extraInfo)
+                               text: $vm.extraInfo, key: PromptPart.extras.color)
             }
             .padding(.horizontal, QM.Space.s16)
             .padding(.vertical, QM.Space.s8)
@@ -43,18 +46,33 @@ struct GenerateView: View {
             // narrow for "Output style" to fit beside "Tone".
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: QM.Space.s12) {
-                    DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone)
+                    DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone,
+                                    key: PromptPart.tone.color)
                     DropdownControl(title: "Output style", options: vm.outputTypes,
-                                    selection: $vm.selectedOutputType)
+                                    selection: $vm.selectedOutputType, key: PromptPart.output.color)
                 }
                 VStack(spacing: QM.Space.s12) {
-                    DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone)
+                    DropdownControl(title: "Tone", options: vm.tones, selection: $vm.selectedTone,
+                                    key: PromptPart.tone.color)
                     DropdownControl(title: "Output style", options: vm.outputTypes,
-                                    selection: $vm.selectedOutputType)
+                                    selection: $vm.selectedOutputType, key: PromptPart.output.color)
                 }
             }
             .padding(.horizontal, QM.Space.s16)
             .padding(.vertical, QM.Space.s8)
+
+            // Workbench live preview: the shape of the prompt as you fill it in.
+            LivePreview(segments: PromptSkeleton.segments(role: vm.role, goal: vm.goal,
+                                                          extras: vm.extraInfo,
+                                                          tone: vm.selectedTone,
+                                                          output: vm.selectedOutputType),
+                        lit: lastEdited)
+                .padding(.horizontal, QM.Space.s16)
+                .onChange(of: vm.role) { _ in lastEdited = .role }
+                .onChange(of: vm.goal) { _ in lastEdited = .goal }
+                .onChange(of: vm.extraInfo) { _ in lastEdited = .extras }
+                .onChange(of: vm.selectedTone) { _ in lastEdited = .tone }
+                .onChange(of: vm.selectedOutputType) { _ in lastEdited = .output }
 
             SectionDivider()
 
@@ -64,7 +82,7 @@ struct GenerateView: View {
                       isEnabled: !vm.goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                       hint: "Add a goal to get started.",
                       onPrimary: { vm.generate() },
-                      onClear: { vm.clear(); showFolderInput = false })
+                      onClear: { vm.clear(); showFolderInput = false; lastEdited = nil })
 
             let problem = vm.errorMessage.isEmpty ? exporter.errorMessage : vm.errorMessage
             if !problem.isEmpty { FormMessage(text: problem, kind: .error) }
@@ -108,6 +126,97 @@ struct GenerateView: View {
         }
         vm.errorMessage = ""
         exporter.export(vm.makeMarkdown(), fileName: Markdown.fileName(for: vm.goal))
+    }
+}
+
+// MARK: - Live preview (Workbench)
+
+/// The inputs the preview colours. Each keeps one colour from its label key to
+/// its underline, so you can see which field wrote which words.
+enum PromptPart: Hashable {
+    case role, goal, extras, tone, output
+
+    var color: Color {
+        switch self {
+        case .role:          return QM.chromeRose
+        case .goal:          return QM.chromeIce
+        case .extras:        return QM.chromeMint
+        case .tone, .output: return QM.actionPrimary
+        }
+    }
+}
+
+/// A local skeleton of the prompt, built from the fields with no API call. It
+/// shows the shape of the request; Claude writes the real prompt on Create.
+enum PromptSkeleton {
+    typealias Segment = (text: String, part: PromptPart?)
+
+    /// Connecting text has a nil part. Empty required fields show a bracketed
+    /// placeholder so the shape is visible before anything is typed.
+    static func segments(role: String, goal: String, extras: String,
+                         tone: String, output: String) -> [Segment] {
+        func clean(_ s: String) -> String {
+            var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            while t.hasSuffix(".") { t.removeLast() }  // the template adds its own full stop
+            return t
+        }
+        func value(_ s: String, _ placeholder: String) -> String {
+            let t = clean(s)
+            return t.isEmpty ? placeholder : t
+        }
+        var out: [Segment] = [
+            ("You are ", nil), (value(role, "[role]"), .role),
+            (". Your task: ", nil), (value(goal, "[goal]"), .goal), (".", nil)
+        ]
+        let e = clean(extras)
+        if !e.isEmpty { out += [(" Keep in mind: ", nil), (e, .extras), (".", nil)] }
+        out += [(" Tone: ", nil), (value(tone, "[tone]").lowercased(), .tone),
+                (". Output: ", nil), (value(output, "[output style]").lowercased(), .output),
+                (".", nil)]
+        return out
+    }
+
+    static func wordCount(_ segments: [Segment]) -> Int {
+        segments.map(\.text).joined().split(whereSeparator: \.isWhitespace).count
+    }
+}
+
+struct LivePreview: View {
+    let segments: [PromptSkeleton.Segment]
+    let lit: PromptPart?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Live preview").font(QM.headingTitle).foregroundColor(QM.textPrimary)
+                Spacer()
+                Text("SKELETON · \(PromptSkeleton.wordCount(segments)) WORDS")
+                    .font(QM.labelControl).foregroundColor(QM.textSecondary)
+            }
+            Text(attributed)
+                .font(QM.bodyPrompt)
+                .foregroundColor(QM.textPrimary)
+                .lineSpacing(QM.Space.s5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(QM.Space.s12)
+                .qmBox(fill: QM.field, stroke: QM.borderInk, radius: QM.Radius.window)
+                .accessibilityLabel(segments.map(\.text).joined())
+            Text("Each underline matches its field. The part you edited last is highlighted.")
+                .font(QM.labelControl).foregroundColor(QM.textSecondary)
+        }
+    }
+
+    private var attributed: AttributedString {
+        var all = AttributedString()
+        for s in segments {
+            var piece = AttributedString(s.text)
+            if let p = s.part {
+                piece.swiftUI.underlineStyle = Text.LineStyle(pattern: .solid, color: p.color)
+                if p == lit { piece.swiftUI.backgroundColor = QM.chromeRose.opacity(0.45) }
+            }
+            all += piece
+        }
+        return all
     }
 }
 
