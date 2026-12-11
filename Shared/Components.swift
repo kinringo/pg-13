@@ -907,16 +907,18 @@ struct BackBar: View {
 /// Figma delete-folder-overlay (499:3232): asks before a folder and all of
 /// its contents are permanently deleted.
 struct DeleteFolderPrompt: View {
+    var title = "Are you certain you wish to delete this folder?"
+    var message = "All contents within it will be permanently removed. To relocate an item, simply select it, click the folder icon, and choose the destination folder."
     let onYes: () -> Void
     let onNo: () -> Void
 
     var body: some View {
         VStack(spacing: QM.Space.s10) {
             VStack(spacing: QM.Space.s16) {
-                Text("Are you certain you wish to delete this folder?")
+                Text(title)
                     .font(QM.labelSection)
                     .foregroundColor(QM.textPrimary)
-                Text("All contents within it will be permanently removed. To relocate an item, simply select it, click the folder icon, and choose the destination folder.")
+                Text(message)
                     .font(QM.labelControl)
                     .foregroundColor(QM.textSecondary)
             }

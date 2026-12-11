@@ -502,6 +502,7 @@ struct SaveForm: View {
     @State private var folder: String? = nil   // nil is General
     @State private var newFolder = ""
     @State private var keepVersions = true
+    @State private var folderLoadError = ""
 
     private var target: String? {
         let typed = newFolder.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -536,6 +537,9 @@ struct SaveForm: View {
                             selected: newFolder.isEmpty ? DefaultFolder.display(folder) : nil) { name in
                     folder = name == DefaultFolder.name ? nil : name
                     newFolder = ""
+                }
+                if !folderLoadError.isEmpty {
+                    FormMessage(text: folderLoadError, kind: .error)
                 }
                 Text("Or start a new folder").font(QM.labelControl).foregroundColor(QM.textSecondary)
                 FieldInput(placeholder: "New folder name", text: $newFolder)
@@ -582,9 +586,13 @@ struct SaveForm: View {
         .padding(.vertical, QM.Space.s8)
         .task {
             // Both in parallel: the title is the slow one (one short Claude call).
-            async let names = try? CloudHistoryStore.shared.fetchFolderNames()
+            async let names = CloudHistoryStore.shared.fetchFolderNames()
             async let suggested = vm.suggestTitle()
-            folders = (await names ?? []).map(\.name).filter { !DefaultFolder.isGeneral($0) }
+            do {
+                folders = try await names.map(\.name).filter { !DefaultFolder.isGeneral($0) }
+            } catch {
+                folderLoadError = "Couldn't load your folders, so only General is shown. " + error.localizedDescription
+            }
             title = await suggested ?? Markdown.displayName(goal: vm.goal, title: nil)
             suggesting = false
         }
@@ -694,7 +702,7 @@ struct SkillView: View {
                     onShare: { vm.share() },
                     onSave: { vm.save(folder: $0) },
                     onExportMD: { exporter.export(vm.generated, fileName: vm.fileName) },
-                    onDiscard: { vm.generated = ""; vm.version = 0; showFolderInput = false })
+                    onDiscard: { vm.discardResult(); showFolderInput = false })
                 .id(generatedResultID)
             }
         }

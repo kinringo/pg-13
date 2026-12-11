@@ -17,6 +17,8 @@ struct SavedView: View {
     @State private var renameFolderText = ""
     @State private var isExportingAll = false
     @State private var showDeleteFolder = false
+    /// A saved item waiting on the delete confirm. Deletes can't be undone.
+    @State private var pendingDelete: PromptRecord?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -180,19 +182,28 @@ struct SavedView: View {
             }
         }
         .overlay {
-            if showDeleteFolder {
+            if showDeleteFolder || pendingDelete != nil {
                 ZStack {
                     QM.screen.opacity(0.85)
                         .ignoresSafeArea()
-                        .onTapGesture { showDeleteFolder = false }
-                    DeleteFolderPrompt(
-                        onYes: { showDeleteFolder = false; showRenameFolder = false; vm.deleteFolder() },
-                        onNo: { showDeleteFolder = false })
-                        .padding(.horizontal, QM.Space.s20)
+                        .onTapGesture { showDeleteFolder = false; pendingDelete = nil }
+                    if let record = pendingDelete {
+                        DeleteFolderPrompt(
+                            title: "Delete \"\(record.displayTitle)\"?",
+                            message: "It will be permanently removed. To keep it somewhere else, choose No and use the folder icon to move it.",
+                            onYes: { pendingDelete = nil; vm.delete(record) },
+                            onNo: { pendingDelete = nil })
+                            .padding(.horizontal, QM.Space.s20)
+                    } else {
+                        DeleteFolderPrompt(
+                            onYes: { showDeleteFolder = false; showRenameFolder = false; vm.deleteFolder() },
+                            onNo: { showDeleteFolder = false })
+                            .padding(.horizontal, QM.Space.s20)
+                    }
                 }
             }
         }
-        .onChangeCompat(of: vm.selectedFolder) { _ in showDeleteFolder = false }
+        .onChangeCompat(of: vm.selectedFolder) { _ in showDeleteFolder = false; pendingDelete = nil }
     }
 
     @ViewBuilder var recordList: some View {
@@ -204,8 +215,8 @@ struct SavedView: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: QM.Space.s16, trailing: 0))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button(role: .destructive) { vm.delete(record) } label: {
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) { pendingDelete = record } label: {
                             Label("Delete", systemImage: "trash")
                         }
                     }
@@ -219,7 +230,7 @@ struct SavedView: View {
                 ForEach(vm.folderRecords) { record in
                     item(record)
                         .contextMenu {
-                            Button(role: .destructive) { vm.delete(record) } label: {
+                            Button(role: .destructive) { pendingDelete = record } label: {
                                 Label("Delete", systemImage: "trash")
                             }
                         }
@@ -237,7 +248,7 @@ struct SavedView: View {
             folderInputText: $vm.folderInputText,
             folderNames: vm.folderNames.filter { $0 != vm.selectedFolder },
             onToggle:          { vm.toggleExpand(record.id) },
-            onDelete:          { vm.delete(record) },
+            onDelete:          { pendingDelete = record },
             onSetFolder:       { vm.setFolder(record, folder: $0) },
             onShowFolderInput: { vm.toggleFolderInput(record.id) },
             onUse:             { appState.open(record) },
