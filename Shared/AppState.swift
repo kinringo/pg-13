@@ -204,27 +204,40 @@ class GenerateViewModel: ObservableObject {
         if !versions.isEmpty { versions[versions.count - 1].text = text }
     }
 
-    func save(folder: String?) {
+    /// Claude's short title for the Save form. Nil if the call fails; the
+    /// form then falls back to the goal.
+    func suggestTitle() async -> String? {
+        await ClaudeService.shared.suggestTitle(goal: goal, prompt: generatedPrompt)
+    }
+
+    /// Workbench Save. `keepVersions` stores the whole history (needs
+    /// supabase/versions.sql); otherwise only the final text is saved.
+    func save(folder: String?, title: String, keepVersions: Bool, onSaved: @escaping () -> Void) {
         guard hasResult else { errorMessage = "Nothing to save yet."; return }
-        // The title call makes a save take a second or two; without this a
-        // second tap in that gap saved the prompt twice.
+        // A second tap while the request runs would save the prompt twice.
         guard !isSaving else { return }
         isSaving = true; errorMessage = ""
         savedMessageClear?.cancel(); savedMessage = "Saving…"
         let (goal, role, tone) = (self.goal, self.role, selectedTone)
         let (style, prompt) = (selectedOutputType, generatedPrompt)
+        let kept = resolvedVersions
+        let history: [SavedVersion]? = keepVersions && kept.count > 1
+            ? kept.map { SavedVersion(v: $0.id, text: $0.text, request: $0.request) } : nil
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             do {
-                // Check first, so a signed-out save does not pay for a title call.
                 guard AuthService.shared.isSignedIn else { throw ServiceError.notSignedIn }
-                let title = await ClaudeService.shared.suggestTitle(goal: goal, prompt: prompt)
                 let stored = try await CloudHistoryStore.shared.savePrompt(
-                    goal: goal, role: role, tone: tone,
-                    style: style, prompt: prompt, folder: folder,
-                    title: title)
+                    goal: goal, role: role, tone: tone, style: style, prompt: prompt,
+                    folder: folder, title: cleanTitle.isEmpty ? nil : cleanTitle, versions: history)
                 await MainActor.run {
                     self.isSaving = false
-                    self.showSaved("Saved to \"\(DefaultFolder.display(stored))\"")
+                    var note = "Saved to \"\(DefaultFolder.display(stored.folder))\""
+                    if history != nil && !stored.versionsSaved {
+                        note += ". Only the final version was kept: run supabase/versions.sql to store history."
+                    }
+                    self.showSaved(note)
+                    onSaved()
                 }
             } catch {
                 await MainActor.run {
@@ -243,7 +256,8 @@ class GenerateViewModel: ObservableObject {
         savedMessage = text
         let clear = DispatchWorkItem { [weak self] in self?.savedMessage = "" }
         savedMessageClear = clear
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: clear)
+        // Long notices (the versions fallback) need time to be read.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (text.count > 60 ? 8 : 2), execute: clear)
     }
 
     func copy() {
@@ -294,9 +308,17 @@ class GenerateViewModel: ObservableObject {
     /// a half-typed refinement, an old error) rides along on the next generate.
     func populate(from record: PromptRecord) {
         role = record.role ?? ""; goal = record.goal; extraInfo = ""
-        generatedPrompt = record.generated_prompt; version = 1
-        versions = [PromptVersion(id: 1, text: record.generated_prompt, request: nil)]
-        selectedVersion = 1
+        generatedPrompt = record.generated_prompt
+        // Bring back the kept history; the record's own text is the newest version.
+        if let kept = record.versions, let last = kept.last {
+            versions = kept.map { PromptVersion(id: $0.v, text: $0.text, request: $0.request) }
+            versions[versions.count - 1].text = record.generated_prompt
+            version = last.v
+        } else {
+            versions = [PromptVersion(id: 1, text: record.generated_prompt, request: nil)]
+            version = 1
+        }
+        selectedVersion = version
         isEditing = false; refineInput = ""
         errorMessage = ""; savedMessage = ""; copyFlash = false; shareFlash = false
         selectedTone = record.tone ?? ""; selectedOutputType = record.style ?? ""
