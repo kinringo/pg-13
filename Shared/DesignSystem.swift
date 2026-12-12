@@ -71,6 +71,9 @@ enum QM {
     /// Close and destructive. Brick.
     static let chromeCoral       = Color(hex: "B8644F")
 
+    /// Profile appearance swatches: light paper and dark ink, fixed across themes.
+    static let swatchLight       = Color(hex: "FCFAF5")
+    static let swatchDark        = Color(hex: "2E2924")
     // surface/*
     /// Strip behind the inactive tabs.
     static let navStrip          = Color.adaptive(light: "EAE2D3", dark: "2B2620")
@@ -239,6 +242,19 @@ enum QM {
     static let wbMeta      = Font.custom(spaceMonoBold, size: 11, relativeTo: .caption2)
     /// Step state ("DONE"): Space Mono Regular 10.
     static let wbStepState = Font.custom(spaceMono, size: 10, relativeTo: .caption2)
+    /// window-header wordmark: JetBrains Mono Bold 13.
+    static let wbWordmark  = Font.custom(jbBold, size: 13, relativeTo: .footnote)
+    /// tabs: JetBrains Mono Regular 14, Medium 14 on the active tab.
+    static let wbTab       = Font.custom(jbRegular, size: 14, relativeTo: .subheadline)
+    static let wbTabActive = Font.custom(jbMedium, size: 14, relativeTo: .subheadline)
+    /// PROMPT / SKILL chips on saved rows: Space Mono Bold 10, tracking 1.
+    static let wbKind      = Font.custom(spaceMonoBold, size: 10, relativeTo: .caption2)
+    /// Small tags beside a section head ("SKELETON"): Space Mono Regular 11.
+    static let wbTag       = Font.custom(spaceMono, size: 11, relativeTo: .caption2)
+    /// Folder chips and theme options: Space Mono Regular 12.
+    static let wbOption    = labelControl
+    /// Saved row titles: Manrope Medium 14.
+    static let wbItemTitle = folderName
 
     /// Legacy size-based font, now JetBrains Mono.
     static func mono(_ size: CGFloat) -> Font { .custom(jbRegular, size: size, relativeTo: .body) }

@@ -318,8 +318,7 @@ private struct InputsBar: View {
 
 // MARK: - Input summary (Workbench)
 
-/// The inputs a prompt was made from. Used on the Generating panel and in an
-/// expanded Saved row.
+/// The inputs that went into a prompt, in a key-coloured box (Workbench 02).
 struct InputSummary: View {
     typealias Row = (label: String, value: String)
     let rows: [Row]
@@ -354,20 +353,21 @@ struct InputSummary: View {
     }
 }
 
-/// The versions a saved prompt kept, oldest first; the newest is peach.
+/// trail (Figma 05): the versions a saved prompt kept, oldest first; the
+/// newest is peach.
 struct VersionTrail: View {
     let versions: [SavedVersion]
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: QM.Space.s8) {
-            Text("Trail").font(QM.labelControl).foregroundColor(QM.textSecondary)
-            FlowLayout(spacing: QM.Space.s5) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("Trail").font(QM.wbCaption).foregroundColor(QM.textSecondary)
+            FlowLayout(spacing: 6) {
                 ForEach(versions, id: \.v) { v in
                     Text("V\(v.v) \(v.request ?? "First draft")")
-                        .font(QM.labelControl).foregroundColor(QM.textOnAction).lineLimit(1)
-                        .padding(.horizontal, QM.Space.s5).padding(.vertical, QM.Space.s2)
-                        .background(Rectangle().fill(v.v == versions.last?.v ? QM.chromeRose : QM.screen))
-                        .overlay(Rectangle().stroke(QM.borderInk, lineWidth: 1.5))
+                        .font(QM.wbCaption).foregroundColor(QM.textOnAction).lineLimit(1)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .qmBox(fill: v.v == versions.last?.v ? QM.chromeRose : QM.wbKey,
+                               stroke: QM.borderInk, radius: QM.Radius.xs, lineWidth: 1.5)
                 }
             }
         }
@@ -647,73 +647,164 @@ private struct FlowChoices: View {
 struct SkillView: View {
     @ObservedObject var vm: SkillViewModel
     @StateObject private var exporter = MarkdownExporter()
-    @State private var showFolderInput = false
-    @State private var folderName = ""
 
     var body: some View {
-        ScreenScroll(scrollTarget: vm.hasResult ? vm.version : 0, spacing: QM.Space.s20) {
-
-
-            if vm.showAPIKeyField {
-                APIKeyRow(text: $vm.inlineAPIKey) { vm.saveAPIKey() }
+        VStack(spacing: 0) {
+            WBHeading(title: "Skill", subtitle: subtitle)
+            ScrollView {
+                VStack(alignment: .leading, spacing: QM.Space.s10) {
+                    if vm.showAPIKeyField {
+                        APIKeyRow(text: $vm.inlineAPIKey) { vm.saveAPIKey() }
+                    }
+                    if !vm.hasResult || vm.isGenerating { fields }
+                    preview
+                    if vm.hasResult && !vm.isGenerating { refineRow }
+                    let problem = vm.errorMessage.isEmpty ? exporter.errorMessage : vm.errorMessage
+                    if !problem.isEmpty { FormMessage(text: problem, kind: .error) }
+                    if !vm.savedMessage.isEmpty { FormMessage(text: vm.savedMessage, kind: .notice) }
+                }
+                .padding(.horizontal, QM.Space.s16)
+                .padding(.vertical, QM.Space.s12 + QM.Space.s2)
             }
-
-            // Skill Form
-            VStack(alignment: .leading, spacing: QM.Space.s10) {
-                GeneratorField(label: "Skill name",
-                               placeholder: "e.g. weekly-status-report",
-                               text: $vm.name)
-                GeneratorField(label: "What the skill does",
-                               placeholder: "Describe the task, and the requests that should trigger it",
-                               text: $vm.purpose, multiline: true, minHeight: 150)
-                GeneratorField(label: "Steps & rules",
-                               placeholder: "Steps to follow, things to never do...",
-                               text: $vm.steps)
-            }
-            .padding(.horizontal, QM.Space.s16)
-            .padding(.top, QM.Space.s16)
-
-            SectionDivider()
-
-            ActionRow(primaryLabel: vm.isGenerating ? "Working…" : "Create skill",
-                      isLoading: vm.isGenerating,
-                      isEnabled: !vm.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      hint: "Name your skill to get started.",
-                      onPrimary: { vm.generate() },
-                      onClear: { vm.clear(); showFolderInput = false })
-
-            let problem = vm.errorMessage.isEmpty ? exporter.errorMessage : vm.errorMessage
-            if !problem.isEmpty { FormMessage(text: problem, kind: .error) }
-
-            if vm.hasResult {
-                SectionDivider()
-                ResultSection(
-                    title: "SKILL.md",
-                    text: $vm.generated,
-                    version: vm.version,
-                    isEditing: $vm.isEditing,
-                    refineInput: $vm.refineInput,
-                    isRefining: vm.isRefining,
-                    savedMessage: vm.savedMessage,
-                    copyFlash: vm.copyFlash,
-                    shareFlash: vm.shareFlash,
-                    shareText: vm.generated,
-                    showFolderInput: $showFolderInput,
-                    folderName: $folderName,
-                    onRefine: { vm.refine() },
-                    onCopy: { vm.copy() },
-                    onShare: { vm.share() },
-                    onSave: { vm.save(folder: $0) },
-                    onExportMD: { exporter.export(vm.generated, fileName: vm.fileName) },
-                    onDiscard: { vm.discardResult(); showFolderInput = false })
-                .id(generatedResultID)
-            }
+            footer
         }
 #if os(iOS)
         .sheet(isPresented: $exporter.isPresentingShare) {
             if let url = exporter.shareURL { ShareSheet(items: [url]) }
         }
 #endif
+    }
+
+    private var subtitle: String {
+        if vm.isGenerating { return "Writing the SKILL.md from your fields." }
+        if vm.isEditing { return "Edit the text, then choose Done editing." }
+        if vm.hasResult { return "Copy it, save it, or ask for a change below." }
+        return "Describe the skill. The SKILL.md builds as you type."
+    }
+
+    // MARK: 06 fields
+
+    @ViewBuilder private var fields: some View {
+        WBField(label: "Name", placeholder: "weekly-status-report", text: $vm.name,
+                key: QM.chromeRose)
+        WBField(label: "What it does", hint: "required", hintIsRequired: true,
+                placeholder: "What the skill does, and the requests that should trigger it",
+                text: $vm.purpose, multiline: true, height: 54, fontSize: 12, key: QM.chromeIce)
+        WBField(label: "Steps", hint: "one per line", placeholder: "Read the notes once, end to end",
+                text: $vm.steps, multiline: true, height: 72, fontSize: 12, key: QM.chromeMint)
+        WBField(label: "Rules", hint: "one per line", placeholder: "Never invent an owner",
+                text: $vm.rules, multiline: true, height: 54, fontSize: 12, key: QM.chromeCoral)
+    }
+
+    // MARK: skill-md-preview
+
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("SKILL.md").font(QM.wbSection).foregroundColor(QM.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text(vm.isGenerating ? "WRITING" : vm.hasResult ? "V\(vm.version)" : "SKELETON")
+                    .font(QM.wbTag).foregroundColor(QM.textSecondary)
+            }
+            if vm.isEditing && vm.hasResult {
+                WBInput(placeholder: "", text: $vm.generated, multiline: true, height: 280, fontSize: 12)
+                    .accessibilityLabel("SKILL.md text")
+            } else {
+                ScrollView {
+                    Group {
+                        if vm.hasResult && !vm.isGenerating {
+                            Text(vm.generated).foregroundColor(QM.textPrimary)
+                        } else {
+                            skeleton
+                        }
+                    }
+                    .font(QM.wbSubtitle)
+                    .lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, QM.Space.s12)
+                    .padding(.vertical, QM.Space.s10)
+                }
+                .frame(height: vm.hasResult && !vm.isGenerating ? 300 : 154)
+                .qmBox(fill: QM.wbKey, stroke: QM.borderInk, radius: QM.Radius.window)
+            }
+        }
+        .padding(.top, QM.Space.s2)
+    }
+
+    /// The file the fields describe, before Claude writes it. Syntax is muted;
+    /// each typed value is underlined in its field's key colour.
+    private var skeleton: Text {
+        func lines(_ text: String) -> [String] {
+            text.split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        func syntax(_ t: String) -> Text { Text(t).foregroundColor(QM.textSecondary) }
+        func value(_ t: String, _ key: Color) -> Text {
+            let v = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? syntax("\u{2026}")
+                : Text(v).foregroundColor(QM.textPrimary).underline(true, color: key)
+        }
+        var out = syntax("---\nname: ") + value(vm.name, QM.chromeRose)
+            + syntax("\ndescription: ") + value(vm.purpose, QM.chromeIce)
+            + syntax("\n---\n## Steps")
+        let steps = lines(vm.steps)
+        if steps.isEmpty { out = out + syntax("\n1. ") + value("", QM.chromeMint) }
+        for (i, step) in steps.enumerated() {
+            out = out + syntax("\n\(i + 1). ") + value(step, QM.chromeMint)
+        }
+        out = out + syntax("\n## Rules")
+        let rules = lines(vm.rules)
+        if rules.isEmpty { out = out + syntax("\n- ") + value("", QM.chromeCoral) }
+        for rule in rules { out = out + syntax("\n- ") + value(rule, QM.chromeCoral) }
+        return out
+    }
+
+    private var refineRow: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s5) {
+            Text("Ask for a change").font(QM.wbLabel).foregroundColor(QM.textPrimary)
+                .accessibilityHidden(true)
+            HStack(spacing: QM.Space.s8) {
+                WBInput(placeholder: "Add a rule about dates", text: $vm.refineInput, height: 44,
+                        onSubmit: { vm.refine() })
+                    .accessibilityLabel("Ask for a change")
+                WBButton(label: "Refine", isLoading: vm.isRefining) { vm.refine() }
+            }
+        }
+        .padding(.top, QM.Space.s4)
+    }
+
+    // MARK: footer
+
+    @ViewBuilder private var footer: some View {
+        WBFooter {
+            if vm.isGenerating {
+                WBButton(label: "Cancel") { vm.cancelGenerate() }
+                Spacer(minLength: 0)
+                WBButton(label: "Working", isEnabled: false) {}
+            } else if vm.hasResult {
+                WBButton(label: "Save", padding: 14, isLoading: vm.isSaving) { vm.save(folder: nil) }
+                WBMoreMenu {
+                    Button("Export markdown") { exporter.export(vm.generated, fileName: vm.fileName) }
+                    Button(vm.isEditing ? "Done editing" : "Edit text") { vm.isEditing.toggle() }
+                    Divider()
+                    Button("Clear result", role: .destructive) { vm.discardResult() }
+                }
+                Spacer(minLength: 0)
+                if vm.isEditing {
+                    WBButton(label: "Done editing") { vm.isEditing = false }
+                }
+                WBButton(label: vm.copyFlash ? "Copied" : "Copy", style: .go) { vm.copy() }
+            } else {
+                WBButton(label: "Clear all") { vm.clear() }
+                Spacer(minLength: 0)
+                WBButton(label: "Generate", style: .go,
+                         isEnabled: !vm.purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                    vm.generate()
+                }
+            }
+        }
     }
 }
 
@@ -732,210 +823,11 @@ struct APIKeyRow: View {
         HStack(alignment: .bottom, spacing: QM.Space.s8) {
             AuthField(label: "Anthropic API Key", placeholder: "sk-ant-...",
                       text: $text, secure: true)
-            SmallButton(label: "Save", style: .label, action: onSave)
-                .padding(.bottom, QM.Space.s8)
-        }
-    }
-}
-
-/// Screen Body Scroll: content with a 16 gap, scrolled to the result when one arrives.
-///
-/// Keyed on the result's version, not its text: editing the result by hand
-/// changes the text on every keystroke, and each change used to scroll.
-struct ScreenScroll<Content: View>: View {
-    let scrollTarget: Int
-    /// Space between groups. Figma 02 and 03 use 20.
-    var spacing: CGFloat = QM.Space.s16
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: spacing) {
-                    content()
-                }
-                .padding(.horizontal, QM.Space.s20)
-                .padding(.bottom, QM.Space.s20)
-            }
-#if os(iOS)
-            .scrollDismissesKeyboard(.interactively)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") {
-                        UIApplication.shared.sendAction(
-                            #selector(UIResponder.resignFirstResponder),
-                            to: nil, from: nil, for: nil)
-                    }
-                    .font(QM.labelControl)
-                    .foregroundColor(QM.textAccentTeal)
-                }
-            }
-#endif
-            .onChangeCompat(of: scrollTarget) { newValue in
-                if newValue > 0 {
-                    withAnimation(.easeOut(duration: 0.35)) {
-                        proxy.scrollTo(generatedResultID, anchor: .top)
-                    }
-                }
-            }
+            WBButton(label: "Save", padding: 14, small: true, action: onSave)
         }
     }
 }
 
 // MARK: - ActionRow (Actions/Prompt Form)
 
-/// Button/Large (GENERATE) beside Button/Small Share Controls (CLEAR ALL), both 32 tall.
-struct ActionRow: View {
-    let primaryLabel: String
-    let isLoading: Bool
-    /// false when the required field is still empty: the button recedes and
-    /// the hint below says what is missing.
-    var isEnabled: Bool = true
-    var hint: String = ""
-    let onPrimary: () -> Void
-    let onClear: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: QM.Space.s8) {
-            HStack(spacing: QM.Space.s10) {
-                LargeButton(label: primaryLabel, height: 32, isLoading: isLoading,
-                            isEnabled: isEnabled, action: onPrimary)
-                SmallButton(label: "Clear all", style: .share, height: 32, action: onClear)
-            }
-            if !isEnabled && !hint.isEmpty {
-                Text(hint)
-                    .font(QM.bodyPrompt)
-                    .foregroundColor(QM.textSecondary)
-            }
-        }
-        // Figma Actions/Prompt Form: inset 16 inside the dividers.
-        .padding(.horizontal, QM.Space.s16)
-        .padding(.vertical, QM.Space.s4)
-    }
-}
-
 // MARK: - ResultSection (Form/Text Area, Form/Inline Input, Toolbar/Result Actions)
-
-struct ResultSection: View {
-    /// false hides the result text: the Workbench compare view shows it instead.
-    var showsText: Bool = true
-    /// Workbench: when set, one Save action opens the Save form in place of
-    /// "Save to General" and the inline folder field.
-    var onOpenSave: (() -> Void)? = nil
-    let title: String
-    @Binding var text: String
-    let version: Int
-    @Binding var isEditing: Bool
-    @Binding var refineInput: String
-    let isRefining: Bool
-    let savedMessage: String
-    let copyFlash: Bool
-    let shareFlash: Bool
-    let shareText: String
-    @Binding var showFolderInput: Bool
-    @Binding var folderName: String
-    let onRefine: () -> Void
-    let onCopy: () -> Void
-    let onShare: () -> Void
-    /// nil saves to History only; a name also files it in that folder.
-    let onSave: (String?) -> Void
-    let onExportMD: () -> Void
-    /// Clears the result (the trash icon). Nothing saved is touched.
-    let onDiscard: () -> Void
-    @State private var showShareSheet = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: QM.Space.s10) {
-            if !showsText && !isEditing {
-                EmptyView()
-            } else if isEditing {
-                VStack(alignment: .leading, spacing: QM.Space.s4) {
-                    header
-                    TextEditor(text: $text)
-                        .font(QM.bodyPrompt)
-                        .foregroundColor(QM.textPrimary)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 155)
-                        .padding(QM.Space.s4)
-                        .qmBox(fill: QM.field, stroke: QM.borderAccentTeal, radius: QM.Radius.sm)
-                }
-            } else {
-                ResultTextArea(title: title, text: text, version: version)
-            }
-
-            InlineInput(placeholder: "Add constraints...", text: $refineInput,
-                        actionLabel: "Refine", isLoading: isRefining, action: onRefine)
-
-            // Two actions up front; the rest live in the ⋯ menu.
-            HStack(spacing: QM.Space.s8) {
-                Spacer(minLength: 0)
-                if isEditing {
-                    SmallButton(label: "Done editing") { isEditing = false }
-                }
-                SmallButton(label: copyFlash ? "Copied" : shareFlash ? "Copied with inputs" : "Copy",
-                            style: .label, action: onCopy)
-                SmallButton(label: onOpenSave == nil ? "Save to General" : "Save",
-                            action: onOpenSave ?? { onSave(nil) })
-                moreMenu
-            }
-
-            if showFolderInput {
-                InlineInput(placeholder: "Folder name...", text: $folderName, actionLabel: "Save") {
-                    let name = folderName.trimmingCharacters(in: .whitespaces)
-                    guard !name.isEmpty else { return }
-                    onSave(name)
-                    folderName = ""; showFolderInput = false
-                }
-            }
-
-            if !savedMessage.isEmpty {
-                FormMessage(text: savedMessage, kind: .notice)
-            }
-        }
-#if os(iOS)
-        .sheet(isPresented: $showShareSheet) {
-            ShareSheet(text: shareText)
-        }
-#endif
-    }
-
-    private var moreMenu: some View {
-        Menu {
-#if os(iOS)
-            Button("Share") { showShareSheet = true; onShare() }
-#else
-            // macOS has no share sheet here: this copies the prompt with its inputs.
-            Button("Copy with inputs", action: onShare)
-#endif
-            Button("Export markdown", action: onExportMD)
-            if onOpenSave == nil {
-                Button("Save to a folder") { showFolderInput.toggle() }
-            }
-            Button(isEditing ? "Done editing" : "Edit text") { isEditing.toggle() }
-            Divider()
-            Button("Clear result", role: .destructive, action: onDiscard)
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .regular))
-                .foregroundColor(QM.iconDefault)
-        }
-#if os(macOS)
-        .menuStyle(.borderlessButton)
-#endif
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .frame(width: 32, height: 22)
-        .qmBox(fill: QM.control, stroke: QM.borderAccentCoral, radius: QM.Radius.sm)
-        .help("More actions")
-        .accessibilityLabel("More actions")
-    }
-
-    private var header: some View {
-        HStack {
-            FieldLabel(text: title)
-            Spacer()
-            CountBadge(text: "v\(version)")
-        }
-    }
-}

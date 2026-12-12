@@ -1,168 +1,175 @@
 // HistoryViews.swift — Shared (macOS + iOS)
 //
-// One saved record in the SAVED tab (FolderViews.swift): Figma List
-// "Saved Item" and the file-to-folder picker (mobile 03).
+// One saved item in the SAVED tab (FolderViews.swift), Figma 05 "item":
+// a header row (title, folder · date · versions, kind chip, chevron) that
+// opens into the inputs, the version trail and three actions.
 
 import SwiftUI
 
-// MARK: - HistoryItemView
-
-struct HistoryItemView: View {
+struct SavedRow: View {
     let record: PromptRecord
     let isExpanded: Bool
-    let showFolderInput: Bool
-    @Binding var folderInputText: String
     let folderNames: [String]
     let onToggle: () -> Void
+    let onOpen: () -> Void
     let onDelete: () -> Void
+    /// nil files the item back into General.
     let onSetFolder: (String?) -> Void
-    let onShowFolderInput: () -> Void
-    let onUse: () -> Void
-    /// Set inside an open folder: adds REMOVE beside SAVE in the folder picker.
-    var onRemoveFromFolder: (() -> Void)? = nil
-    /// Set where titles can be edited: adds RENAME to the toolbar. Blank
-    /// clears the title, and the row falls back to the goal.
-    var onRename: ((String) -> Void)? = nil
+    /// Blank clears the title, and the row falls back to the goal.
+    let onRename: (String) -> Void
 
-    @State private var isHovered = false
-    @State private var shareFlash = false
-    @State private var showShareSheet = false
-    @State private var shareSheetText = ""
-    @State private var showRenameInput = false
-    @State private var renameText = ""
+    private enum Editor { case rename, move }
+    @State private var editor: Editor?
+    @State private var text = ""
+    @State private var hovered = false
+    @State private var copied = false
     @StateObject private var exporter = MarkdownExporter()
 
-    var filteredFolders: [String] {
-        folderInputText.isEmpty ? folderNames
-            : folderNames.filter { $0.localizedCaseInsensitiveContains(folderInputText) }
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: QM.Space.s10) {
-            HStack(spacing: QM.Space.s16) {
-                Button(action: onToggle) {
-                    SavedItemHeader(title: record.displayTitle, kind: record.recordKind,
-                                    tags: tags, isExpanded: isExpanded)
-                }
+        VStack(spacing: 0) {
+            Button(action: onToggle) { header }
                 .buttonStyle(.plain)
-                .accessibilityHint(isExpanded ? "Collapses the prompt" : "Shows the full prompt")
-                if !isExpanded {
-                    Button(action: onUse) {
-                        Image(systemName: ResultAction.edit.symbol)
-                            .font(.system(size: 15, weight: .regular))
-                            .foregroundColor(QM.iconDefault)
-                            .frame(width: 24, height: 23)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(editLabel)
-                    .accessibilityLabel(editLabel)
-                }
-            }
-
-            if isExpanded {
-                // Workbench 05: what the prompt was made from, and its history.
-                if record.recordKind == .prompt {
-                    InputSummary(rows: InputSummary.rows(role: record.role, goal: record.goal,
-                                                         extras: nil, tone: record.tone,
-                                                         output: record.style))
-                }
-                PromptBox(text: record.generated_prompt, maxHeight: 200)
-                if let kept = record.versions, kept.count > 1 {
-                    VersionTrail(versions: kept)
-                }
-                if record.recordKind == .prompt {
-                    SmallButton(label: "Open in workbench", style: .label, action: onUse)
-                }
-                ResultToolbar(items: toolbarItems)
-                if showRenameInput, let onRename {
-                    InlineInput(placeholder: "Title...", text: $renameText, actionLabel: "Save") {
-                        onRename(renameText)
-                        showRenameInput = false
-                    }
-                }
-                if showFolderInput {
-                    HStack(spacing: QM.Space.s8) {
-                        InlineInput(placeholder: "Folder name...", text: $folderInputText,
-                                    actionLabel: "Save") {
-                            guard !folderInputText.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                            onSetFolder(folderInputText)
-                        }
-                        if let onRemoveFromFolder {
-                            SmallButton(label: "Remove", style: .label, height: InlineInput.height,
-                                        action: onRemoveFromFolder)
-                        }
-                    }
-                    if !filteredFolders.isEmpty {
-                        FlowLayout(spacing: QM.Space.s4) { folderChips }
-                    }
-                }
-            }
+                .accessibilityHint(isExpanded ? "Hides the details" : "Shows the details")
+            if isExpanded || editor != nil { details }
         }
-        // Figma List/Item Type=Saved Item: an outlined card, 16 side padding,
-        // 8 above and below, radius/window corners.
-        .padding(.horizontal, QM.Space.s16)
-        .padding(.vertical, QM.Space.s8)
-        .qmBox(fill: isHovered && !isExpanded ? QM.selected : QM.control,
-               stroke: QM.borderDefault, radius: QM.Radius.window)
-#if os(macOS)
-        .onHover { isHovered = $0 }
-#endif
-        .padding(.horizontal, QM.Space.s20)
+        .background(RoundedRectangle(cornerRadius: QM.Radius.window).fill(QM.wbCard))
+        .overlay(RoundedRectangle(cornerRadius: QM.Radius.window).strokeBorder(QM.borderInk, lineWidth: QM.stroke))
+        .clipShape(RoundedRectangle(cornerRadius: QM.Radius.window))
+        .contextMenu {
+            Button(openLabel, action: onOpen)
+            Button("Rename…") { text = record.displayTitle; editor = .rename }
+            Button("Move to folder…") { text = ""; editor = .move }
+            Divider()
+            Button("Delete…", role: .destructive, action: onDelete)
+        }
 #if os(iOS)
-        .sheet(isPresented: $showShareSheet) {
-            ShareSheet(text: shareSheetText)
-        }
         .sheet(isPresented: $exporter.isPresentingShare) {
-            if let url = exporter.shareURL {
-                ShareSheet(items: [url])
+            if let url = exporter.shareURL { ShareSheet(items: [url]) }
+        }
+#endif
+    }
+
+    // MARK: row-header
+
+    private var header: some View {
+        HStack(spacing: QM.Space.s10) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(record.displayTitle).font(QM.wbItemTitle).foregroundColor(QM.textPrimary)
+                    .lineLimit(1)
+                Text(meta).font(QM.wbCaption).foregroundColor(QM.textSecondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: QM.Space.s8) {
+                KindChip(kind: record.recordKind)
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(QM.iconDefault)
+                    .frame(width: 12, height: 12)
+                    .accessibilityHidden(true)
             }
         }
+        .padding(.horizontal, QM.Space.s12)
+        .padding(.vertical, 9)
+        .frame(minHeight: 54)
+        .background(hovered && !isExpanded ? QM.wbKey : Color.clear)
+        .contentShape(Rectangle())
+#if os(macOS)
+        .onHover { hovered = $0 }
 #endif
     }
 
-    private var toolbarItems: [(action: ResultAction, label: String, active: Bool, run: () -> Void)] {
-        var items: [(action: ResultAction, label: String, active: Bool, run: () -> Void)] = [
-            (.copy, "Copy", false, { copyToPasteboard(record.generated_prompt) }),
-            // The folder icon toggles the picker, as in the Figma prototype.
-            (.folder, "Add to folder", showFolderInput, { onShowFolderInput() }),
-            (.share, shareFlash ? "Shared" : "Share", shareFlash, { sharePrompt() }),
-            (.save, "Export markdown", false, { exportMD() }),
-        ]
-        if onRename != nil {
-            items.append((.rename, "Rename", showRenameInput, {
-                renameText = record.displayTitle
-                showRenameInput.toggle()
-            }))
+    private var meta: String {
+        let n = record.versions?.count ?? 1
+        return "\(DefaultFolder.display(record.folder)) · \(record.listDate) · \(n) version\(n == 1 ? "" : "s")"
+    }
+
+    // MARK: details
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s10) {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(inputs, id: \.0) { label, value in
+                    HStack(alignment: .firstTextBaseline, spacing: QM.Space.s8) {
+                        Text(label).foregroundColor(QM.textSecondary).frame(width: 64, alignment: .leading)
+                        Text(value).foregroundColor(QM.textPrimary).lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .font(QM.wbSubtitle)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if let kept = record.versions, kept.count > 1 { VersionTrail(versions: kept) }
+            if let editor { editorRow(editor) }
+            HStack(spacing: QM.Space.s8) {
+                WBButton(label: openLabel, padding: 12, small: true, action: onOpen)
+                WBButton(label: copied ? "Copied" : "Copy", padding: 12, small: true) { copy() }
+                WBButton(label: "Export MD", padding: 12, small: true) { exportMD() }
+            }
+            if !exporter.errorMessage.isEmpty { FormMessage(text: exporter.errorMessage, kind: .error) }
         }
-        items += [
-            (.edit, editLabel, false, { onUse() }),
-            (.delete, "Delete", false, { onDelete() }),
-        ]
-        return items
+        .padding(.horizontal, QM.Space.s12)
+        .padding(.top, QM.Space.s10)
+        .padding(.bottom, QM.Space.s12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) { Rectangle().fill(QM.borderDivider).frame(height: QM.hairline) }
     }
 
-    private var editLabel: String {
-        record.recordKind == .skill ? "Edit in Skill" : "Edit in Prompt"
+    /// Role, Goal, Tone, Output for a prompt; Name and what it does for a skill.
+    private var inputs: [(String, String)] {
+        let rows: [(String, String?)] = record.recordKind == .skill
+            ? [("Name", record.goal), ("Does", record.role)]
+            : [("Role", record.role), ("Goal", record.goal), ("Tone", record.tone), ("Output", record.style)]
+        return rows.compactMap { label, value in
+            let v = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? nil : (label, v)
+        }
     }
 
-    private var tags: [String] {
-        [record.tone, record.style, record.folder]
-            .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+    @ViewBuilder private func editorRow(_ kind: Editor) -> some View {
+        VStack(alignment: .leading, spacing: QM.Space.s8) {
+            HStack(spacing: QM.Space.s8) {
+                WBInput(placeholder: kind == .rename ? "Title" : "Folder name", text: $text,
+                        onSubmit: { commit(kind) })
+                    .accessibilityLabel(kind == .rename ? "Title" : "Folder name")
+                WBButton(label: "Save", height: 36, padding: 12, small: true) { commit(kind) }
+                WBButton(label: "Cancel", height: 36, padding: 12, small: true) { editor = nil }
+            }
+            if kind == .move {
+                FlowLayout(spacing: 6) {
+                    ForEach(([DefaultFolder.name] + folderNames).filter {
+                        $0 != DefaultFolder.display(record.folder) }, id: \.self) { name in
+                        Button { move(to: name) } label: {
+                            Text(name).font(QM.wbCaption).foregroundColor(QM.textPrimary)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .qmBox(fill: QM.wbKey, stroke: QM.borderInk, radius: QM.Radius.xs, lineWidth: 1.5)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
     }
 
-    private func sharePrompt() {
-        let text = shareText(goal: record.goal, role: record.role, tone: record.tone,
-                             style: record.style, prompt: record.generated_prompt)
-#if os(iOS)
-        shareSheetText = text
-        showShareSheet = true
-#else
-        copyToPasteboard(text)
-#endif
-        shareFlash = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { shareFlash = false }
+    private var openLabel: String { record.recordKind == .skill ? "Open in Skill" : "Open in workbench" }
+
+    private func commit(_ kind: Editor) {
+        switch kind {
+        case .rename: onRename(text); editor = nil
+        case .move:
+            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+            move(to: text)
+        }
+    }
+
+    private func move(to name: String) {
+        onSetFolder(DefaultFolder.isGeneral(name) ? nil : name)
+        editor = nil
+    }
+
+    private func copy() {
+        copyToPasteboard(record.generated_prompt)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { copied = false }
     }
 
     private func exportMD() {
@@ -172,14 +179,5 @@ struct HistoryItemView: View {
                               prompt: record.generated_prompt,
                               date: record.displayDate),
             fileName: Markdown.fileName(for: record.displayTitle))
-    }
-
-    @ViewBuilder var folderChips: some View {
-        ForEach(filteredFolders, id: \.self) { name in
-            Button(action: { onSetFolder(name) }) {
-                TagChip(text: name, isSelected: false)
-            }
-            .buttonStyle(.plain)
-        }
     }
 }
