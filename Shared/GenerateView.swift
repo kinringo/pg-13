@@ -647,73 +647,164 @@ private struct FlowChoices: View {
 struct SkillView: View {
     @ObservedObject var vm: SkillViewModel
     @StateObject private var exporter = MarkdownExporter()
-    @State private var showFolderInput = false
-    @State private var folderName = ""
 
     var body: some View {
-        ScreenScroll(scrollTarget: vm.hasResult ? vm.version : 0, spacing: QM.Space.s20) {
-
-
-            if vm.showAPIKeyField {
-                APIKeyRow(text: $vm.inlineAPIKey) { vm.saveAPIKey() }
+        VStack(spacing: 0) {
+            WBHeading(title: "Skill", subtitle: subtitle)
+            ScrollView {
+                VStack(alignment: .leading, spacing: QM.Space.s10) {
+                    if vm.showAPIKeyField {
+                        APIKeyRow(text: $vm.inlineAPIKey) { vm.saveAPIKey() }
+                    }
+                    if !vm.hasResult || vm.isGenerating { fields }
+                    preview
+                    if vm.hasResult && !vm.isGenerating { refineRow }
+                    let problem = vm.errorMessage.isEmpty ? exporter.errorMessage : vm.errorMessage
+                    if !problem.isEmpty { FormMessage(text: problem, kind: .error) }
+                    if !vm.savedMessage.isEmpty { FormMessage(text: vm.savedMessage, kind: .notice) }
+                }
+                .padding(.horizontal, QM.Space.s16)
+                .padding(.vertical, QM.Space.s12 + QM.Space.s2)
             }
-
-            // Skill Form
-            VStack(alignment: .leading, spacing: QM.Space.s10) {
-                GeneratorField(label: "Skill name",
-                               placeholder: "e.g. weekly-status-report",
-                               text: $vm.name)
-                GeneratorField(label: "What the skill does",
-                               placeholder: "Describe the task, and the requests that should trigger it",
-                               text: $vm.purpose, multiline: true, minHeight: 150)
-                GeneratorField(label: "Steps & rules",
-                               placeholder: "Steps to follow, things to never do...",
-                               text: $vm.steps)
-            }
-            .padding(.horizontal, QM.Space.s16)
-            .padding(.top, QM.Space.s16)
-
-            SectionDivider()
-
-            ActionRow(primaryLabel: vm.isGenerating ? "Working…" : "Create skill",
-                      isLoading: vm.isGenerating,
-                      isEnabled: !vm.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                      hint: "Name your skill to get started.",
-                      onPrimary: { vm.generate() },
-                      onClear: { vm.clear(); showFolderInput = false })
-
-            let problem = vm.errorMessage.isEmpty ? exporter.errorMessage : vm.errorMessage
-            if !problem.isEmpty { FormMessage(text: problem, kind: .error) }
-
-            if vm.hasResult {
-                SectionDivider()
-                ResultSection(
-                    title: "SKILL.md",
-                    text: $vm.generated,
-                    version: vm.version,
-                    isEditing: $vm.isEditing,
-                    refineInput: $vm.refineInput,
-                    isRefining: vm.isRefining,
-                    savedMessage: vm.savedMessage,
-                    copyFlash: vm.copyFlash,
-                    shareFlash: vm.shareFlash,
-                    shareText: vm.generated,
-                    showFolderInput: $showFolderInput,
-                    folderName: $folderName,
-                    onRefine: { vm.refine() },
-                    onCopy: { vm.copy() },
-                    onShare: { vm.share() },
-                    onSave: { vm.save(folder: $0) },
-                    onExportMD: { exporter.export(vm.generated, fileName: vm.fileName) },
-                    onDiscard: { vm.discardResult(); showFolderInput = false })
-                .id(generatedResultID)
-            }
+            footer
         }
 #if os(iOS)
         .sheet(isPresented: $exporter.isPresentingShare) {
             if let url = exporter.shareURL { ShareSheet(items: [url]) }
         }
 #endif
+    }
+
+    private var subtitle: String {
+        if vm.isGenerating { return "Writing the SKILL.md from your fields." }
+        if vm.isEditing { return "Edit the text, then choose Done editing." }
+        if vm.hasResult { return "Copy it, save it, or ask for a change below." }
+        return "Describe the skill. The SKILL.md builds as you type."
+    }
+
+    // MARK: 06 fields
+
+    @ViewBuilder private var fields: some View {
+        WBField(label: "Name", placeholder: "weekly-status-report", text: $vm.name,
+                key: QM.chromeRose)
+        WBField(label: "What it does", hint: "required", hintIsRequired: true,
+                placeholder: "What the skill does, and the requests that should trigger it",
+                text: $vm.purpose, multiline: true, height: 54, fontSize: 12, key: QM.chromeIce)
+        WBField(label: "Steps", hint: "one per line", placeholder: "Read the notes once, end to end",
+                text: $vm.steps, multiline: true, height: 72, fontSize: 12, key: QM.chromeMint)
+        WBField(label: "Rules", hint: "one per line", placeholder: "Never invent an owner",
+                text: $vm.rules, multiline: true, height: 54, fontSize: 12, key: QM.chromeCoral)
+    }
+
+    // MARK: skill-md-preview
+
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("SKILL.md").font(QM.wbSection).foregroundColor(QM.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text(vm.isGenerating ? "WRITING" : vm.hasResult ? "V\(vm.version)" : "SKELETON")
+                    .font(QM.wbTag).foregroundColor(QM.textSecondary)
+            }
+            if vm.isEditing && vm.hasResult {
+                WBInput(placeholder: "", text: $vm.generated, multiline: true, height: 280, fontSize: 12)
+                    .accessibilityLabel("SKILL.md text")
+            } else {
+                ScrollView {
+                    Group {
+                        if vm.hasResult && !vm.isGenerating {
+                            Text(vm.generated).foregroundColor(QM.textPrimary)
+                        } else {
+                            skeleton
+                        }
+                    }
+                    .font(QM.wbSubtitle)
+                    .lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, QM.Space.s12)
+                    .padding(.vertical, QM.Space.s10)
+                }
+                .frame(height: vm.hasResult && !vm.isGenerating ? 300 : 154)
+                .qmBox(fill: QM.wbKey, stroke: QM.borderInk, radius: QM.Radius.window)
+            }
+        }
+        .padding(.top, QM.Space.s2)
+    }
+
+    /// The file the fields describe, before Claude writes it. Syntax is muted;
+    /// each typed value is underlined in its field's key colour.
+    private var skeleton: Text {
+        func lines(_ text: String) -> [String] {
+            text.split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        func syntax(_ t: String) -> Text { Text(t).foregroundColor(QM.textSecondary) }
+        func value(_ t: String, _ key: Color) -> Text {
+            let v = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? syntax("\u{2026}")
+                : Text(v).foregroundColor(QM.textPrimary).underline(true, color: key)
+        }
+        var out = syntax("---\nname: ") + value(vm.name, QM.chromeRose)
+            + syntax("\ndescription: ") + value(vm.purpose, QM.chromeIce)
+            + syntax("\n---\n## Steps")
+        let steps = lines(vm.steps)
+        if steps.isEmpty { out = out + syntax("\n1. ") + value("", QM.chromeMint) }
+        for (i, step) in steps.enumerated() {
+            out = out + syntax("\n\(i + 1). ") + value(step, QM.chromeMint)
+        }
+        out = out + syntax("\n## Rules")
+        let rules = lines(vm.rules)
+        if rules.isEmpty { out = out + syntax("\n- ") + value("", QM.chromeCoral) }
+        for rule in rules { out = out + syntax("\n- ") + value(rule, QM.chromeCoral) }
+        return out
+    }
+
+    private var refineRow: some View {
+        VStack(alignment: .leading, spacing: QM.Space.s5) {
+            Text("Ask for a change").font(QM.wbLabel).foregroundColor(QM.textPrimary)
+                .accessibilityHidden(true)
+            HStack(spacing: QM.Space.s8) {
+                WBInput(placeholder: "Add a rule about dates", text: $vm.refineInput, height: 44,
+                        onSubmit: { vm.refine() })
+                    .accessibilityLabel("Ask for a change")
+                WBButton(label: "Refine", isLoading: vm.isRefining) { vm.refine() }
+            }
+        }
+        .padding(.top, QM.Space.s4)
+    }
+
+    // MARK: footer
+
+    @ViewBuilder private var footer: some View {
+        WBFooter {
+            if vm.isGenerating {
+                WBButton(label: "Cancel") { vm.cancelGenerate() }
+                Spacer(minLength: 0)
+                WBButton(label: "Working", isEnabled: false) {}
+            } else if vm.hasResult {
+                WBButton(label: "Save", padding: 14, isLoading: vm.isSaving) { vm.save(folder: nil) }
+                WBMoreMenu {
+                    Button("Export markdown") { exporter.export(vm.generated, fileName: vm.fileName) }
+                    Button(vm.isEditing ? "Done editing" : "Edit text") { vm.isEditing.toggle() }
+                    Divider()
+                    Button("Clear result", role: .destructive) { vm.discardResult() }
+                }
+                Spacer(minLength: 0)
+                if vm.isEditing {
+                    WBButton(label: "Done editing") { vm.isEditing = false }
+                }
+                WBButton(label: vm.copyFlash ? "Copied" : "Copy", style: .go) { vm.copy() }
+            } else {
+                WBButton(label: "Clear all") { vm.clear() }
+                Spacer(minLength: 0)
+                WBButton(label: "Generate", style: .go,
+                         isEnabled: !vm.purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                    vm.generate()
+                }
+            }
+        }
     }
 }
 

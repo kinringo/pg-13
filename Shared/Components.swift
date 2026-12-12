@@ -7,41 +7,23 @@ import SwiftUI
 
 // MARK: - Window/Header
 
-/// The PG-13 bar. In Figma the window controls sit on this row. On macOS they are
-/// the panel's real traffic lights, drawn by AppKit over this bar (the panel uses
-/// a transparent, full-size-content title bar), so the bar leaves room for them.
-/// iOS has no window controls, so the bar carries only the PG-13 mark.
+/// window-header (Figma 11 · Workbench Flow): a 30pt peach bar with the PG-13
+/// wordmark centred and a 2pt ink rule under it. On macOS this is the panel's
+/// title bar, so AppKit draws the real traffic lights over its left end.
 struct WindowHeader: View {
     var body: some View {
-        HStack(spacing: QM.Space.s12) {
-            Text("PG-13")
-                .font(QM.labelSection)
-                .foregroundColor(QM.textOnAction)
-            Spacer(minLength: 0)
-            Text("PERSONAL SAVE FILE")
-                .font(QM.labelControl)
-                .foregroundColor(QM.textOnAction)
-        }
-#if os(macOS)
-        .padding(.leading, WindowHeader.trafficLightsWidth)
-        .frame(height: WindowHeader.titleBarHeight)
-#else
-        .frame(height: 31)
-#endif
-        .padding(.horizontal, QM.Space.s12)
-        .background(QM.windowHeader)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(QM.borderHeader).frame(height: QM.stroke)
-        }
-        .accessibilityHidden(true)
+        Text("PG-13")
+            .font(QM.wbWordmark)
+            .tracking(0.13)
+            .foregroundColor(QM.textOnAction)
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
+            .background(QM.windowHeader)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(QM.borderHeader).frame(height: QM.stroke)
+            }
+            .accessibilityHidden(true)
     }
-
-#if os(macOS)
-    /// Height of an NSPanel title bar, so PG-13 centres on the traffic lights.
-    static let titleBarHeight: CGFloat = 28
-    /// Close, minimise and zoom buttons plus their left inset.
-    static let trafficLightsWidth: CGFloat = 60
-#endif
 }
 
 // MARK: - Navigation/Menu
@@ -52,31 +34,6 @@ enum AppTab: Int, CaseIterable, Identifiable {
     /// what used to be the separate History and Folders tabs.
     case prompt = 0, skill, saved, profile
     var id: Int { rawValue }
-    /// Page heading band copy, one set per tab (Figma "Page heading").
-    var identifier: String {
-        switch self {
-        case .prompt:  return "01 / PROMPT STUDIO"
-        case .skill:   return "02 / SKILL STUDIO"
-        case .saved:   return "03 / SAVED LIBRARY"
-        case .profile: return "04 / PROFILE"
-        }
-    }
-    var heading: String {
-        switch self {
-        case .prompt:  return "A better starting point."
-        case .skill:   return "Teach it once."
-        case .saved:   return "Saved"
-        case .profile: return "Your corner of PG-13."
-        }
-    }
-    var headingDescription: String {
-        switch self {
-        case .prompt:  return "Give your idea a clear role, goal and direction."
-        case .skill:   return "Skills are reusable instructions you can apply to any prompt."
-        case .saved:   return "Your prompts and skills, in one place."
-        case .profile: return "Manage your details and sign-in security."
-        }
-    }
     var title: String {
         switch self {
         case .prompt:  return "PROMPT"
@@ -87,54 +44,41 @@ enum AppTab: Int, CaseIterable, Identifiable {
     }
 }
 
-/// Figma Navigation/Menu (436:694). The tabs sit on the right of the strip, 8 apart.
-/// Inactive: an 80x22 box with a border/header outline, Label/Control in
-/// text/secondary. Active: a 90x25 box in background/screen, outlined on three
-/// sides in annotation/recovery and open at the bottom, Label/Section in
-/// text/control. An annotation/recovery baseline runs under the row; the
-/// active tab covers it, so the tab opens into the screen below.
+/// tabs (Figma 11 · Workbench Flow): a 40pt strip, tabs on the right, 8 apart,
+/// a 2pt ink baseline along the bottom. Inactive: 26 tall, JetBrains Mono 14,
+/// paper fill. Active: 32 tall, Medium 14, peach, open at the bottom so it
+/// runs into the page.
 struct PrimaryTabs: View {
     @Binding var selection: Int
 
     var body: some View {
-        // The Figma row is 386pt wide, more than an iPhone SE. Narrow screens
-        // fall back to tighter gaps and boxes that hug their labels.
-        ViewThatFits(in: .horizontal) {
-            row(gap: QM.Space.s8, sidePadding: QM.Space.s16, fixedWidths: true)
-            row(gap: QM.Space.s4, sidePadding: QM.Space.s8, fixedWidths: false)
+        HStack(alignment: .bottom, spacing: QM.Space.s8) {
+            Spacer(minLength: 0)
+            ForEach(AppTab.allCases) { tab in
+                tabButton(tab, isActive: selection == tab.rawValue)
+            }
         }
+        .padding(.horizontal, QM.Space.s16)
+        .frame(height: 40, alignment: .bottom)
         .frame(maxWidth: .infinity)
+        .background(alignment: .bottom) {
+            Rectangle().fill(QM.borderInk).frame(height: QM.stroke)
+        }
         // Plain .background(Color) bleeds into the title bar and covers the header.
         .background(QM.navStrip, ignoresSafeAreaEdges: [])
     }
 
-    private func row(gap: CGFloat, sidePadding: CGFloat, fixedWidths: Bool) -> some View {
-        HStack(alignment: .bottom, spacing: gap) {
-            Spacer(minLength: 0)
-            ForEach(AppTab.allCases) { tab in
-                tabButton(tab, isActive: selection == tab.rawValue, fixedWidths: fixedWidths)
-            }
-        }
-        .padding(.horizontal, sidePadding)
-        .padding(.top, QM.Space.s4)
-        .background(alignment: .bottom) {
-            Rectangle().fill(QM.borderInk).frame(height: QM.stroke)
-        }
-    }
-
-    private func tabButton(_ tab: AppTab, isActive: Bool, fixedWidths: Bool) -> some View {
+    private func tabButton(_ tab: AppTab, isActive: Bool) -> some View {
         Button(action: { selection = tab.rawValue }) {
             Text(tab.title)
-                .font(isActive ? QM.labelSection : QM.labelControl)
-                .tracking(isActive ? 1 : 0)
+                .font(isActive ? QM.wbTabActive : QM.wbTab)
                 .foregroundColor(QM.textPrimary)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.horizontal, isActive ? QM.Space.s4 : 3)
-                .frame(width: fixedWidths ? (isActive ? 90 : 80) : nil,
-                       height: isActive ? 25 : 22)
+                .padding(.horizontal, isActive ? QM.Space.s16 : 14)
+                .frame(height: isActive ? 32 : 26)
                 .background(TabShape(radius: QM.Radius.tab)
-                    .fill(isActive ? QM.chromeRose : QM.screen))
+                    .fill(isActive ? QM.chromeRose : QM.wbCard))
                 .overlay(TabShape(radius: QM.Radius.tab, openBottom: isActive)
                     .strokeBorder(QM.borderInk, lineWidth: QM.stroke))
                 .contentShape(Rectangle())
@@ -999,55 +943,6 @@ struct SectionDivider: View {
 }
 
 
-// MARK: - Page heading band (Figma "Page heading")
-
-/// Pinned under the tabs, above the scrolling body: section identifier, title,
-/// description, left aligned. Replaces the centred PageHeader card.
-struct ScreenHeading: View {
-    let tab: AppTab
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: QM.Space.s8) {
-            Text(tab.identifier)
-                .font(QM.labelControl)
-                .tracking(1)
-                .foregroundColor(QM.textAction)
-            Text(tab.heading)
-                .font(QM.headingDisplay)
-                .foregroundColor(QM.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(tab.headingDescription)
-                .font(QM.bodyReference)
-                .foregroundColor(QM.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, QM.Space.s20)
-        .padding(.top, QM.Space.s16)
-        .padding(.bottom, QM.Space.s12)
-    }
-}
-
-// MARK: - System footer (Figma "System footer")
-
-struct ScreenFooter: View {
-    var body: some View {
-        HStack(spacing: QM.Space.s8) {
-            Text("PG-13 / PROMPTS + SKILLS")
-                .font(QM.labelControl)
-                .foregroundColor(QM.textSecondary)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, QM.Space.s16)
-        .padding(.vertical, QM.Space.s12)
-        .frame(maxWidth: .infinity)
-        .background(QM.field)
-        .overlay(alignment: .top) {
-            Rectangle().fill(QM.borderInk).frame(height: QM.stroke)
-        }
-    }
-}
-
 // MARK: - Workbench (Figma 11 · Workbench Flow)
 //
 // The Prompt tab's parts, built to the Workbench frames: a heading whose
@@ -1162,23 +1057,25 @@ struct WBInput: View {
     @Binding var text: String
     var multiline = false
     var height: CGFloat = 36
+    /// 13 in most fields; the Skill tab's multiline fields use 12.
+    var fontSize: CGFloat = 13
     var onSubmit: (() -> Void)? = nil
 
     var body: some View {
         ZStack(alignment: multiline ? .topLeading : .leading) {
             if text.isEmpty {
-                Text(placeholder).font(QM.wbBody).foregroundColor(QM.textSecondary)
+                Text(placeholder).font(QM.mono(fontSize)).foregroundColor(QM.textSecondary)
                     .lineLimit(1).allowsHitTesting(false).accessibilityHidden(true)
             }
 #if os(macOS)
             if multiline {
-                QMTextArea(text: $text, fontSize: 13)
+                QMTextArea(text: $text, fontSize: fontSize)
             } else {
-                QMTextField(placeholder: "", text: $text, fontSize: 13, onSubmit: onSubmit)
+                QMTextField(placeholder: "", text: $text, fontSize: fontSize, onSubmit: onSubmit)
             }
 #else
             TextField("", text: $text, axis: multiline ? .vertical : .horizontal)
-                .font(QM.wbBody).foregroundColor(QM.textPrimary)
+                .font(QM.mono(fontSize)).foregroundColor(QM.textPrimary)
                 .onSubmit { onSubmit?() }
 #endif
         }
@@ -1200,10 +1097,18 @@ struct WBField: View {
     @Binding var text: String
     var multiline = false
     var height: CGFloat = 36
+    var fontSize: CGFloat = 13
+    /// The colour square before the label (Skill tab). It matches the
+    /// underline under this field's text in the SKILL.md preview.
+    var key: Color? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: QM.Space.s5) {
             HStack(spacing: QM.Space.s7) {
+                if let key {
+                    Rectangle().fill(key).frame(width: 10, height: 10)
+                        .overlay(Rectangle().strokeBorder(QM.borderInk, lineWidth: 1.5))
+                }
                 Text(label).font(QM.wbLabel).foregroundColor(QM.textPrimary)
                 if let hint {
                     Text(hint).font(QM.wbSubtitle)
@@ -1211,7 +1116,8 @@ struct WBField: View {
                 }
             }
             .accessibilityHidden(true)
-            WBInput(placeholder: placeholder, text: $text, multiline: multiline, height: height)
+            WBInput(placeholder: placeholder, text: $text, multiline: multiline, height: height,
+                    fontSize: fontSize)
                 .accessibilityLabel(hint.map { "\(label), \($0)" } ?? label)
         }
     }

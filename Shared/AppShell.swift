@@ -13,11 +13,9 @@ struct AppShell: View {
             WindowHeader()
             // Navigation/Header: the tabs sit flush under the header, full width.
             PrimaryTabs(selection: $appState.activeTab)
-            // The Prompt tab draws its own Workbench heading and footer.
-            if !isPrompt { ScreenHeading(tab: AppTab(rawValue: appState.activeTab) ?? .prompt) }
+            // Each screen draws its own Workbench page-heading and footer.
             screen
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !isPrompt { ScreenFooter() }
         }
         .background(QM.screen)
         .background(QM.canvas)
@@ -27,8 +25,6 @@ struct AppShell: View {
 #endif
         .preferredColorScheme(appState.lightMode ? .light : .dark)
     }
-
-    private var isPrompt: Bool { (AppTab(rawValue: appState.activeTab) ?? .prompt) == .prompt }
 
     @ViewBuilder private var screen: some View {
         switch AppTab(rawValue: appState.activeTab) ?? .prompt {

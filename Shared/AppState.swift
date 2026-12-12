@@ -401,6 +401,8 @@ class SkillViewModel: ObservableObject {
     @Published var name: String = ""
     @Published var purpose: String = ""
     @Published var steps: String = ""
+    /// Figma 06 "Rules, one per line": things the skill must or must never do.
+    @Published var rules: String = ""
     @Published var isGenerating = false
     @Published var generated: String = ""
     @Published var errorMessage: String = ""
@@ -424,9 +426,11 @@ class SkillViewModel: ObservableObject {
         isGenerating = false; isRefining = false
     }
 
+    func cancelGenerate() { cancelWork() }
+
     func clear() {
         cancelWork()
-        name = ""; purpose = ""; steps = ""
+        name = ""; purpose = ""; steps = ""; rules = ""
         generated = ""; errorMessage = ""; version = 0
         isEditing = false; refineInput = ""; savedMessage = ""
         copyFlash = false; shareFlash = false
@@ -556,7 +560,7 @@ class SkillViewModel: ObservableObject {
 
     func populate(from record: PromptRecord) {
         cancelWork()
-        name = record.goal; purpose = record.role ?? ""; steps = ""
+        name = record.goal; purpose = record.role ?? ""; steps = ""; rules = ""
         generated = record.generated_prompt; version = 1; isEditing = false
         refineInput = ""; errorMessage = ""; savedMessage = ""
         copyFlash = false; shareFlash = false
@@ -577,7 +581,8 @@ class SkillViewModel: ObservableObject {
     private var userMessage: String {
         var msg = "What it does and when to use it: \(purpose.capped(2000))"
         if !name.isEmpty  { msg = "Skill name: \(name.capped(80))\n" + msg }
-        if !steps.isEmpty { msg += "\nSteps and rules: \(steps.capped(2000))" }
+        if !steps.isEmpty { msg += "\nSteps, one per line:\n\(steps.capped(2000))" }
+        if !rules.isEmpty { msg += "\nRules, one per line:\n\(rules.capped(2000))" }
         return msg
     }
 
