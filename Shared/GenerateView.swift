@@ -354,20 +354,21 @@ struct InputSummary: View {
     }
 }
 
-/// The versions a saved prompt kept, oldest first; the newest is peach.
+/// trail (Figma 05): the versions a saved prompt kept, oldest first; the
+/// newest is peach.
 struct VersionTrail: View {
     let versions: [SavedVersion]
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: QM.Space.s8) {
-            Text("Trail").font(QM.labelControl).foregroundColor(QM.textSecondary)
-            FlowLayout(spacing: QM.Space.s5) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("Trail").font(QM.wbCaption).foregroundColor(QM.textSecondary)
+            FlowLayout(spacing: 6) {
                 ForEach(versions, id: \.v) { v in
                     Text("V\(v.v) \(v.request ?? "First draft")")
-                        .font(QM.labelControl).foregroundColor(QM.textOnAction).lineLimit(1)
-                        .padding(.horizontal, QM.Space.s5).padding(.vertical, QM.Space.s2)
-                        .background(Rectangle().fill(v.v == versions.last?.v ? QM.chromeRose : QM.screen))
-                        .overlay(Rectangle().stroke(QM.borderInk, lineWidth: 1.5))
+                        .font(QM.wbCaption).foregroundColor(QM.textOnAction).lineLimit(1)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .qmBox(fill: v.v == versions.last?.v ? QM.chromeRose : QM.wbKey,
+                               stroke: QM.borderInk, radius: QM.Radius.xs, lineWidth: 1.5)
                 }
             }
         }

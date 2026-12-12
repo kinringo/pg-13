@@ -602,35 +602,46 @@ class SkillViewModel: ObservableObject {
 
 // MARK: - SavedViewModel
 
-/// The SAVED tab (Figma 191:2968): the folder list with General pinned first,
-/// and the records of the folder that is open. General holds every record
-/// with no folder (see `DefaultFolder`).
+/// The SAVED tab (Figma 11 · Workbench Flow, frame 05): every saved record in
+/// one list, filtered by a folder chip and a title search. General holds every
+/// record with no folder (see `DefaultFolder`).
 class SavedViewModel: ObservableObject {
-    @Published var generalCount = 0
-    @Published var folders: [(name: String, count: Int)] = []
-    @Published var selectedFolder: String? = nil
-    @Published var folderRecords: [PromptRecord] = []
+    /// Every saved record, newest first. The folder chips and search filter it.
+    @Published var records: [PromptRecord] = []
     @Published var isLoading = false
     @Published var errorMessage = ""
     @Published var expandedIDs: Set<String> = []
-    @Published var folderInputID: String? = nil
-    @Published var folderInputText = ""
+    /// The folder chip that is on; nil is All.
+    @Published var filter: String? = nil
+    @Published var search = ""
 
-    /// Real folders a record can be filed into. General is left out: leaving
-    /// a folder (REMOVE) is how a record goes back to General.
-    var folderNames: [String] { folders.map { $0.name } }
-    var totalCount: Int { generalCount + folders.reduce(0) { $0 + $1.count } }
-    var isGeneralOpen: Bool { selectedFolder.map { DefaultFolder.isGeneral($0) } ?? false }
+    /// General first, then the other folders A to Z, each with its count.
+    var folders: [(name: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for r in records { counts[DefaultFolder.display(r.folder), default: 0] += 1 }
+        let general = counts.removeValue(forKey: DefaultFolder.name) ?? 0
+        let others = counts.sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
+            .map { (name: $0.key, count: $0.value) }
+        return (general > 0 ? [(name: DefaultFolder.name, count: general)] : []) + others
+    }
 
-    func loadFolders() {
-        isLoading = true; errorMessage = ""
+    /// What the list shows: the chosen folder, then titles matching the search.
+    var visible: [PromptRecord] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        return records.filter { r in
+            (filter == nil || DefaultFolder.display(r.folder) == filter)
+                && (q.isEmpty || r.displayTitle.localizedCaseInsensitiveContains(q))
+        }
+    }
+
+    func load() {
+        isLoading = records.isEmpty; errorMessage = ""
         Task {
             do {
-                let result = try await CloudHistoryStore.shared.fetchFolderCounts()
+                let all = try await CloudHistoryStore.shared.fetchAllHistory()
                 await MainActor.run {
-                    self.generalCount = result.general
-                    self.folders = result.folders
-                    self.isLoading = false
+                    self.records = all; self.isLoading = false
+                    if let f = self.filter, !self.folders.contains(where: { $0.name == f }) { self.filter = nil }
                 }
             } catch {
                 await MainActor.run { self.errorMessage = error.localizedDescription; self.isLoading = false }
@@ -638,48 +649,12 @@ class SavedViewModel: ObservableObject {
         }
     }
 
-    func openFolder(_ name: String) {
-        let target = DefaultFolder.isGeneral(name) ? DefaultFolder.name : name
-        selectedFolder = target
-        isLoading = true; errorMessage = ""
-        Task {
-            do {
-                let result = DefaultFolder.isGeneral(name)
-                    ? try await CloudHistoryStore.shared.fetchGeneral()
-                    : try await CloudHistoryStore.shared.fetchFolder(name)
-                await MainActor.run {
-                    // A slower reply for a folder the user already left must not overwrite this one.
-                    guard self.selectedFolder == target else { return }
-                    self.folderRecords = result; self.isLoading = false
-                }
-            } catch {
-                await MainActor.run {
-                    guard self.selectedFolder == target else { return }
-                    self.errorMessage = error.localizedDescription; self.isLoading = false
-                }
-            }
-        }
-    }
-
-    func back() {
-        selectedFolder = nil; folderRecords = []; expandedIDs = []; errorMessage = ""
-        loadFolders()
-    }
-
-    /// Files the record elsewhere, or back into General with nil. Either way
-    /// it leaves the folder that is open.
+    /// Files the record into a folder, or back into General with nil.
     func setFolder(_ record: PromptRecord, folder: String?) {
         Task {
             do {
                 let stored = try await CloudHistoryStore.shared.updateFolder(id: record.id, folder: folder)
-                await MainActor.run {
-                    if DefaultFolder.display(stored) != self.selectedFolder {
-                        self.folderRecords.removeAll { $0.id == record.id }
-                    } else if let idx = self.folderRecords.firstIndex(where: { $0.id == record.id }) {
-                        self.folderRecords[idx] = self.folderRecords[idx].withFolder(stored)
-                    }
-                    self.folderInputID = nil; self.folderInputText = ""
-                }
+                await MainActor.run { self.replace(record.id) { $0.withFolder(stored) } }
             } catch {
                 await MainActor.run { self.errorMessage = error.localizedDescription }
             }
@@ -690,59 +665,53 @@ class SavedViewModel: ObservableObject {
         Task {
             do {
                 try await CloudHistoryStore.shared.delete(id: record.id)
-                await MainActor.run { self.folderRecords.removeAll { $0.id == record.id } }
+                await MainActor.run { self.records.removeAll { $0.id == record.id } }
             } catch {
                 await MainActor.run { self.errorMessage = error.localizedDescription }
             }
         }
-    }
-
-    func toggleFolderInput(_ id: String) {
-        folderInputID = folderInputID == id ? nil : id
     }
 
     func rename(_ record: PromptRecord, to title: String) {
         Task {
             do {
                 let stored = try await CloudHistoryStore.shared.updateTitle(id: record.id, title: title)
-                await MainActor.run {
-                    if let idx = self.folderRecords.firstIndex(where: { $0.id == record.id }) {
-                        self.folderRecords[idx].title = stored
-                    }
-                }
+                await MainActor.run { self.replace(record.id) { var r = $0; r.title = stored; return r } }
             } catch {
                 await MainActor.run { self.errorMessage = error.localizedDescription }
             }
         }
     }
 
-    /// Renames the open folder. The drill-in follows the new name, which may be
-    /// an existing folder this one merged into, or General. General itself
-    /// cannot be renamed.
-    func renameFolder(to typed: String) {
-        guard let old = selectedFolder, !DefaultFolder.isGeneral(old) else { return }
+    /// Renames a folder. The new name may merge into an existing folder, or
+    /// General. General itself cannot be renamed.
+    func renameFolder(_ old: String, to typed: String) {
+        guard !DefaultFolder.isGeneral(old) else { return }
         Task {
             do {
                 let stored = try await CloudHistoryStore.shared.renameFolder(from: old, to: typed)
-                await MainActor.run { self.openFolder(stored) }
+                await MainActor.run { self.filter = DefaultFolder.display(stored); self.load() }
             } catch {
                 await MainActor.run { self.errorMessage = error.localizedDescription }
             }
         }
     }
 
-    /// Permanently deletes the open folder and everything in it, then goes
-    /// back to the folder list. General cannot be deleted.
-    func deleteFolder() {
-        guard let name = selectedFolder, !DefaultFolder.isGeneral(name) else { return }
+    /// Permanently deletes a folder and everything in it. General cannot be deleted.
+    func deleteFolder(_ name: String) {
+        guard !DefaultFolder.isGeneral(name) else { return }
         Task {
             do {
                 try await CloudHistoryStore.shared.deleteFolder(name)
-                await MainActor.run { self.back() }
+                await MainActor.run { self.filter = nil; self.load() }
             } catch {
                 await MainActor.run { self.errorMessage = error.localizedDescription }
             }
         }
+    }
+
+    private func replace(_ id: String, _ change: (PromptRecord) -> PromptRecord) {
+        if let i = records.firstIndex(where: { $0.id == id }) { records[i] = change(records[i]) }
     }
 
     func toggleExpand(_ id: String) { expandedIDs.toggle(id) }

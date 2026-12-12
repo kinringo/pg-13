@@ -95,6 +95,13 @@ struct PromptRecord: Codable, Identifiable {
                      versions: versions)
     }
 
+    /// Saved row meta line: "Today", else "Dec 8".
+    var listDate: String {
+        guard let date = Self.isoFull.date(from: created_at) ?? Self.isoShort.date(from: created_at)
+        else { return created_at }
+        return Calendar.current.isDateInToday(date) ? "Today" : Self.display.string(from: date)
+    }
+
     var displayDate: String {
         guard let date = Self.isoFull.date(from: created_at)
                       ?? Self.isoShort.date(from: created_at) else { return created_at }

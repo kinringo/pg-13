@@ -553,16 +553,17 @@ struct TagChip: View {
 struct KindChip: View {
     let kind: RecordKind
 
+    /// chip (Figma 05): Space Mono Bold 10, tracking 1, on the kind's colour.
     var body: some View {
         Text(kind.title)
-            .font(QM.bodyPrompt)
+            .font(QM.wbKind).tracking(0.1)
             .foregroundColor(QM.textOnAction)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, QM.Space.s8)
-            .padding(.vertical, QM.Space.s4)
-            .background(RoundedRectangle(cornerRadius: QM.Radius.sm)
-                .fill(kind == .skill ? QM.badgeSkill : QM.badgePrompt))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .qmBox(fill: kind == .skill ? QM.badgeSkill : QM.badgePrompt, stroke: QM.borderInk,
+                   radius: QM.Radius.xs, lineWidth: 1.5)
     }
 }
 
@@ -825,37 +826,30 @@ struct BackBar: View {
     }
 }
 
-// MARK: - delete-folder-overlay
+// MARK: - delete-prompt (Figma 05b)
 
-/// Figma delete-folder-overlay (499:3232): asks before a folder and all of
-/// its contents are permanently deleted.
-struct DeleteFolderPrompt: View {
-    var title = "Are you certain you wish to delete this folder?"
-    var message = "All contents within it will be permanently removed. To relocate an item, simply select it, click the folder icon, and choose the destination folder."
+/// Asks before something is deleted for good: a 380pt paper card, centred
+/// 12pt title, 11pt message, then YES and NO.
+struct WBConfirm: View {
+    let title: String
+    let message: String
     let onYes: () -> Void
     let onNo: () -> Void
 
     var body: some View {
-        VStack(spacing: QM.Space.s10) {
-            VStack(spacing: QM.Space.s16) {
-                Text(title)
-                    .font(QM.labelSection)
-                    .foregroundColor(QM.textPrimary)
-                Text(message)
-                    .font(QM.labelControl)
-                    .foregroundColor(QM.textSecondary)
-            }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 14) {
+            Text(title).font(QM.wbSubtitle).foregroundColor(QM.textPrimary)
+            Text(message).font(QM.wbCaption).foregroundColor(QM.textSecondary)
             HStack(spacing: QM.Space.s10) {
-                SmallButton(label: "Yes", style: .control, action: onYes)
-                SmallButton(label: "No", style: .cancel, action: onNo)
+                WBButton(label: "Yes", height: 32, action: onYes)
+                WBButton(label: "No", height: 32, action: onNo)
             }
         }
-        .padding(.horizontal, QM.Space.s16)
-        .padding(.vertical, QM.Space.s8)
-        .qmBox(fill: QM.field, stroke: QM.borderAccentTeal, radius: QM.Radius.sm)
-        .frame(maxWidth: 353)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(QM.Space.s16)
+        .frame(maxWidth: 380)
+        .qmBox(fill: QM.screen, stroke: QM.borderInk, radius: QM.Radius.window)
         .accessibilityElement(children: .contain)
     }
 }
@@ -993,6 +987,8 @@ struct WBButton: View {
     var padding: CGFloat = 18
     var isEnabled = true
     var isLoading = false
+    /// Space Mono Bold 11, for buttons inside cards (Figma 05, 07).
+    var small = false
     let action: () -> Void
     @State private var hovered = false
 
@@ -1000,7 +996,7 @@ struct WBButton: View {
         Button(action: action) {
             ZStack {
                 Text(label.uppercased())
-                    .font(QM.wbButton).tracking(1)
+                    .font(small ? QM.wbMeta : QM.wbButton).tracking(1)
                     .foregroundColor(isEnabled ? QM.textPrimary : QM.textSecondary)
                     .lineLimit(1)
                     .opacity(isLoading ? 0 : 1)
@@ -1060,8 +1056,25 @@ struct WBInput: View {
     /// 13 in most fields; the Skill tab's multiline fields use 12.
     var fontSize: CGFloat = 13
     var onSubmit: (() -> Void)? = nil
+    /// An SF Symbol before the text, as on the Saved search field.
+    var icon: String? = nil
 
     var body: some View {
+        HStack(spacing: QM.Space.s10) {
+            if let icon {
+                Image(systemName: icon).font(.system(size: 12, weight: .medium))
+                    .foregroundColor(QM.iconDefault).accessibilityHidden(true)
+            }
+            field
+        }
+        .padding(.horizontal, QM.Space.s10)
+        .padding(.vertical, multiline ? QM.Space.s7 : 0)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height,
+               alignment: multiline ? .topLeading : .leading)
+        .qmBox(fill: QM.wbCard, stroke: QM.borderInk)
+    }
+
+    private var field: some View {
         ZStack(alignment: multiline ? .topLeading : .leading) {
             if text.isEmpty {
                 Text(placeholder).font(QM.mono(fontSize)).foregroundColor(QM.textSecondary)
@@ -1079,11 +1092,6 @@ struct WBInput: View {
                 .onSubmit { onSubmit?() }
 #endif
         }
-        .padding(.horizontal, QM.Space.s10)
-        .padding(.vertical, multiline ? QM.Space.s7 : 0)
-        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height,
-               alignment: multiline ? .topLeading : .leading)
-        .qmBox(fill: QM.wbCard, stroke: QM.borderInk)
     }
 }
 
