@@ -71,6 +71,9 @@ enum QM {
     /// Close and destructive. Brick.
     static let chromeCoral       = Color(hex: "B8644F")
 
+    /// Profile appearance swatches: light paper and dark ink, fixed across themes.
+    static let swatchLight       = Color(hex: "FCFAF5")
+    static let swatchDark        = Color(hex: "2E2924")
     // surface/*
     /// Strip behind the inactive tabs.
     static let navStrip          = Color.adaptive(light: "EAE2D3", dark: "2B2620")
